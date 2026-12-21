@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rowdy Room — Alibi</title>
+<meta name="description" content="Rowdy Room: Alibi — one phone is secretly accused of a crime. Write a question, watch them squirm, then vote on who did it.">
+<meta name="theme-color" content="#05040e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕵️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .alibi-crimebig {
+    font-size: clamp(17px, 4.2vw, 23px); font-weight: 800; line-height: 1.35;
+    letter-spacing: -0.01em; margin: 8px 0 12px;
+  }
+  .alibi-secretbig {
+    font-size: clamp(16px, 4vw, 20px); font-weight: 700; color: var(--gold); margin: 6px 0 12px;
+  }
+  .alibi-qa {
+    border: 1px solid var(--line); border-radius: 6px; padding: 11px 14px; margin-bottom: 9px;
+    background: rgba(255,255,255,0.03);
+  }
+  .alibi-qa.answered { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .alibi-q { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  .alibi-a { color: var(--dim); font-size: 13.5px; font-style: italic; }
+  .alibi-qa.answered .alibi-a { color: var(--ink); font-style: normal; }
+  .alibi-qa input[type="text"] {
+    width: 100%; box-sizing: border-box;
+    font-family: var(--sans); font-size: 15px; color: var(--ink);
+    background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .alibi-qa input[type="text"]:focus { outline: none; border-color: var(--accent); }
+  .alibi-voterow {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 7px;
+    border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,0.03);
+    font-size: 13.5px; font-weight: 600;
+  }
+  .alibi-voterow .tag { margin-left: auto; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.1em; }
+  .alibi-voterow.right { border-color: color-mix(in srgb, #3dff9e 50%, var(--line)); }
+  .questionfield { margin-bottom: 4px; }
+  .questionfield input {
+    width: 100%; box-sizing: border-box;
+    font-family: var(--sans); font-size: 16px; color: var(--ink);
+    background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px 14px;
+  }
+  .questionfield input:focus { outline: none; border-color: var(--accent); }
+  .fb-choice {
+    display: block; width: 100%; text-align: left; box-sizing: border-box;
+    padding: 14px 16px; border-radius: 6px; margin-bottom: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,0.03);
+    color: var(--ink); font-family: var(--sans);
+    font-size: 15px; font-weight: 700; line-height: 1.4;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .fb-choice[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, rgba(3,6,20,0.7));
+    box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .fb-choice.dimmed { opacity: 0.42; }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// ALIBI</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= JOIN ================= -->
+  <section id="join" class="screen">
+    <div class="card stack hot">
+      <div class="kicker">Insert coin</div>
+      <h1>Join the game</h1>
+      <p>Grab the 4-character room code off the big screen.</p>
+      <div>
+        <label class="field" for="code">Room code</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="ABCD"
+               style="text-transform:uppercase;letter-spacing:.4em;font-size:28px;font-weight:700;text-align:center;font-family:var(--mono)">
+      </div>
+      <div>
+        <label class="field" for="name">Your name</label>
+        <input type="text" id="name" maxlength="18" autocomplete="off" placeholder="e.g. Aidan">
+      </div>
+      <button class="big" id="btnJoin">Join</button>
+      <p class="tiny">Hosting instead? <a href="present.html">Open the presenter screen</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= WAIT ================= -->
+  <section id="wait" class="screen hidden">
+    <div class="card stack hot">
+      <img class="lobby-banner" src="/assets/banners/alibi.webp" alt="">
+      <div class="kicker">Lobby</div>
+      <h1 id="waitHi">You're in!</h1>
+      <p class="tiny" id="waitMsg">Waiting for the host to start…</p>
+      <div class="players" id="waitPlayers"></div>
+    </div>
+    <div class="card">
+      <button class="ghost" id="btnLeave">Leave game</button>
+    </div>
+  </section>
+
+  <!-- ================= ASK ================= -->
+  <section id="ask" class="screen hidden">
+    <div class="card stack hot">
+      <div class="row between">
+        <span class="qbanner" id="askBanner">Round 1 / 8</span>
+        <div class="count" id="askClock" style="font-size:26px"></div>
+      </div>
+      <div class="kicker">Someone in this room is the suspect…</div>
+      <p class="alibi-crimebig" id="askCrimeText">—</p>
+
+      <div id="askSuspectBox" class="hidden">
+        <p class="tiny" style="color:var(--gold);font-weight:700">That someone is you. Stay cool.</p>
+        <p class="tiny" id="askSuspectCount">0 questions have come in so far.</p>
+      </div>
+
+      <div id="askQuestionBox">
+        <div class="questionfield">
+          <input type="text" id="questionInput" maxlength="80" autocomplete="off" placeholder="Write one question for the suspect…">
+        </div>
+        <button class="big" id="btnSendQuestion">Send my question</button>
+        <p class="tiny" id="askHint" style="margin-top:8px">Write one question for whoever did it.</p>
+      </div>
+
+      <div class="timerbar"><i id="askFill"></i></div>
+    </div>
+    <div class="card stack">
+      <div class="kicker">Who's asked</div>
+      <div class="players" id="askPlayers"></div>
+    </div>
+  </section>
+
+  <!-- ================= GRILL ================= -->
+  <section id="grill" class="screen hidden">
+    <div class="card stack">
+      <span class="qbanner" id="grillBanner">Under interrogation…</span>
+      <p class="alibi-crimebig" id="grillCrimeText">—</p>
+
+      <div id="grillSuspectBox" class="hidden">
+        <p class="alibi-secretbig" id="grillSecretText">—</p>
+        <p class="tiny" style="margin-bottom:8px">Answer each question — your answers go straight to the big screen.</p>
+        <div id="grillAnswerList"></div>
+        <p class="tiny" id="grillSuspectHint"></p>
+      </div>
+
+      <div id="grillWatchBox">
+        <p class="tiny" style="margin-bottom:8px">The suspect is being questioned. Watch the answers come in on the big screen, or right here:</p>
+        <div id="grillWatchList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= VOTE ================= -->
+  <section id="vote" class="screen hidden">
+    <div class="card stack">
+      <div class="row between">
+        <span class="qbanner" id="voteBanner">—</span>
+        <div class="count" id="vClock" style="font-size:26px"></div>
+      </div>
+      <div class="kicker">Who did it?</div>
+      <p class="alibi-crimebig" id="voteCrimeText">—</p>
+      <div id="voteRecap"></div>
+      <div id="voteGrid"></div>
+      <div class="timerbar"><i id="vFill"></i></div>
+      <p class="tiny" id="voteHint">Tap who you think is the suspect.</p>
+    </div>
+  </section>
+
+  <!-- ================= ROUND RESULT ================= -->
+  <section id="result" class="screen hidden">
+    <div class="card stack">
+      <div class="kicker">The suspect was…</div>
+      <h2 style="margin:2px 0 6px" id="rSuspectName">—</h2>
+      <p class="alibi-secretbig" id="rCrimeText">—</p>
+      <div id="rQA"></div>
+      <div class="kicker" style="margin-top:4px">How the room voted</div>
+      <div id="rVotes"></div>
+      <div class="winner" id="rSummary" style="font-size:clamp(15px,3.4vw,19px)"></div>
+      <p class="tiny" id="rWait">Waiting for the host…</p>
+    </div>
+  </section>
+
+  <!-- ================= DONE ================= -->
+  <section id="done" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/medal.webp" alt="">
+      <div class="kicker">Game over</div>
+      <h1>Final standings</h1>
+      <div class="podium" id="podium"></div>
+      <div class="lb" id="lb"></div>
+    </div>
+    <div class="card stack">
+      <div class="kicker">Awards for the night</div>
+      <div class="awards" id="awards"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="hostbar hidden" id="hostBar">
+  <span class="hlbl">Host</span>
+  <div class="row tight grow" id="hostBtns"></div>
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/alibi-player.js"></script>
+</body>
+</html>
