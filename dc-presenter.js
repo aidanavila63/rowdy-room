@@ -82,9 +82,8 @@
 
   function newRoom(forceCode) {
     teardownBus(true);
+    botTimer = MLT.exitTesterMode(G, botTimer, $('.brandline'));
     clearInterval(clockTimer);
-    if (botTimer) { clearInterval(botTimer); botTimer = null; }
-    G.testerMode = false;
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -117,8 +116,8 @@
 
   function closeRoom(reason) {
     teardownBus(true);
+    botTimer = MLT.exitTesterMode(G, botTimer, $('.brandline'));
     clearInterval(clockTimer);
-    if (botTimer) { clearInterval(botTimer); botTimer = null; }
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -316,8 +315,16 @@
          no other way to advance). fillMissingAndAdvance (instead of
          advanceBuild directly) fills a placeholder for anyone still missing
          — including that stale player — before moving on, so no chain slot
-         is left empty. */
-      if (Object.keys(G.submitted).length >= MLT.activePlayers(G, G.players, 40000).length) {
+         is left empty.
+         The denominator must be scoped to G.order (who this round's chain
+         rotation actually assigned a slot to), not all of G.players: anyone
+         who joins mid-game after G.order/G.N was fixed is a spectator who
+         can never appear in G.submitted (the idx<0 guard above always skips
+         them), so counting them here would make this quorum unreachable
+         for as long as they stay active — a permanent stall in no-timer
+         mode, where fillMissingAndAdvance has no timeout to fall back on. */
+      var orderPlayers = G.order.map(function (pid) { return playerById(pid); }).filter(Boolean);
+      if (Object.keys(G.submitted).length >= MLT.activePlayers(G, orderPlayers, 40000).length) {
         setTimeout(function () { if (G.phase === 'build') fillMissingAndAdvance(); }, 650);
       } else {
         broadcast(false);
@@ -499,7 +506,7 @@
     broadcast(true);
     A.music(null);
     A.sfx('gameover');
-    setTimeout(function () { if (G.phase === 'final') A.music('lobby'); }, 4200);
+    setTimeout(function () { if (G.phase === 'final') A.music('victory'); }, 4200);
   }
 
   function playAgain() {

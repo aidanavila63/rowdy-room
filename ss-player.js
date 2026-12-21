@@ -265,7 +265,7 @@
       return;
     }
     if (m.t === 'wrong') {
-      if (m.to === me.id) { A.sfx('bye'); MLT.toast('Not quite — try again'); shakeGuess(); }
+      if (m.to === me.id) { A.sfx('buzz'); MLT.toast('Not quite — try again'); shakeGuess(); }
       return;
     }
     if (m.t !== 'state') return;

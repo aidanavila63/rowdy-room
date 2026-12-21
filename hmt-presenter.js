@@ -96,8 +96,8 @@
 
   function newRoom(forceCode) {
     teardownBus(true);
+    botTimer = MLT.exitTesterMode(G, botTimer, $('.brandline'));
     clearInterval(clockTimer);
-    clearInterval(botTimer);
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -124,8 +124,8 @@
 
   function closeRoom(reason) {
     teardownBus(true);
+    botTimer = MLT.exitTesterMode(G, botTimer, $('.brandline'));
     clearInterval(clockTimer);
-    clearInterval(botTimer);
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -230,7 +230,7 @@
         broadcast(true);
         A.music(null);
         A.sfx('gameover');
-        setTimeout(function () { if (G.phase === 'final') A.music('lobby'); }, 4200);
+        setTimeout(function () { if (G.phase === 'final') A.music('victory'); }, 4200);
         return;
       }
       startRound();
@@ -513,7 +513,7 @@
       broadcast(true);
       A.music(null);
       A.sfx('gameover');
-      setTimeout(function () { if (G.phase === 'final') A.music('lobby'); }, 4200);
+      setTimeout(function () { if (G.phase === 'final') A.music('victory'); }, 4200);
       return;
     }
     G.round++;

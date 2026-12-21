@@ -149,6 +149,52 @@
   .games-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
   .games-grid .card { margin-top: 0; }
   .game-emoji { font-size: 26px; line-height: 1; }
+  .game-icon {
+    width: 36px; height: 36px; border-radius: 9px; object-fit: cover;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 0 14px -2px var(--violet);
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease;
+    animation: icon-idle-glow 5s ease-in-out infinite;
+  }
+  @keyframes icon-idle-glow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 0 14px -2px var(--violet); }
+    50%      { box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 0 20px -1px var(--violet); }
+  }
+  /* desync each icon's idle pulse into 4 staggered buckets so the whole
+     grid doesn't breathe in unison like a wall of synced signage */
+  .live-grid .card.hot:nth-of-type(4n+1) .game-icon { animation-delay: 0s; }
+  .live-grid .card.hot:nth-of-type(4n+2) .game-icon { animation-delay: 1.2s; }
+  .live-grid .card.hot:nth-of-type(4n+3) .game-icon { animation-delay: 2.4s; }
+  .live-grid .card.hot:nth-of-type(4n+4) .game-icon { animation-delay: 3.6s; }
+
+  /* ---- hub grid: pop-in on load, lift + glow on hover/tap ---- */
+  .live-grid .card.hot {
+    animation: hubcard-in 0.55s cubic-bezier(0.16, 0.84, 0.28, 1) both;
+    transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.25s ease;
+  }
+  @keyframes hubcard-in {
+    from { opacity: 0; transform: translateY(16px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .live-grid .card.hot:nth-of-type(1) { animation-delay: 0.02s; }
+  .live-grid .card.hot:nth-of-type(2) { animation-delay: 0.06s; }
+  .live-grid .card.hot:nth-of-type(3) { animation-delay: 0.10s; }
+  .live-grid .card.hot:nth-of-type(4) { animation-delay: 0.14s; }
+  .live-grid .card.hot:nth-of-type(5) { animation-delay: 0.18s; }
+  .live-grid .card.hot:nth-of-type(6) { animation-delay: 0.22s; }
+  .live-grid .card.hot:nth-of-type(7) { animation-delay: 0.26s; }
+  .live-grid .card.hot:nth-of-type(8) { animation-delay: 0.30s; }
+  .live-grid .card.hot:nth-of-type(9) { animation-delay: 0.34s; }
+  .live-grid .card.hot:nth-of-type(10) { animation-delay: 0.38s; }
+  .live-grid .card.hot:nth-of-type(11) { animation-delay: 0.42s; }
+  .live-grid .card.hot:nth-of-type(12) { animation-delay: 0.46s; }
+  .live-grid .card.hot:nth-of-type(13) { animation-delay: 0.50s; }
+  .live-grid .card.hot:hover {
+    transform: translateY(-4px);
+    border-color: rgba(34, 230, 255, 0.5);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35), 0 0 46px rgba(34, 230, 255, 0.2), inset 0 0 40px rgba(34, 230, 255, 0.06);
+  }
+  .live-grid .card.hot:active { transform: translateY(-1px) scale(0.99); transition-duration: 0.08s; }
+  .live-grid .card.hot:hover .game-icon { transform: scale(1.12) rotate(-2deg); filter: brightness(1.25); }
   .card.soon { opacity: 0.62; transition: opacity 0.25s ease; }
   .card.soon:hover { opacity: 0.82; }
 
@@ -220,7 +266,7 @@
   <div class="live-grid">
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🎉</span>
+        <img class="game-icon" src="/assets/icons/most-likely-to.webp" alt="">
         <h2>Most Likely To</h2>
       </div>
       <p class="hook">The question every friend group already argues about — now it's official.</p>
@@ -233,7 +279,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🌶️</span>
+        <img class="game-icon" src="/assets/icons/would-you-rather.webp" alt="">
         <h2>Would You Rather</h2>
       </div>
       <p class="hook">Every question gets a little worse than the last. On purpose.</p>
@@ -246,7 +292,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🤥</span>
+        <img class="game-icon" src="/assets/icons/two-truths.webp" alt="">
         <h2>Two Truths and a Room</h2>
       </div>
       <p class="hook">Everyone's a liar tonight. Vote to catch whose lie is whose.</p>
@@ -259,7 +305,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">⛰️</span>
+        <img class="game-icon" src="/assets/icons/hill-to-die-on.webp" alt="">
         <h2>Hill to Die On</h2>
       </div>
       <p class="hook">Pick a side. Then defend it, out loud, while everyone watches to see if you cave.</p>
@@ -272,7 +318,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🏠</span>
+        <img class="game-icon" src="/assets/icons/hometown-trivia.webp" alt="">
         <h2>Hometown Trivia</h2>
       </div>
       <p class="hook">How well do you actually know these people?</p>
@@ -285,7 +331,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🎯</span>
+        <img class="game-icon" src="/assets/icons/confidently-wrong.webp" alt="">
         <h2>Confidently Wrong</h2>
       </div>
       <p class="hook">Trivia with a wager attached to your ego.</p>
@@ -298,7 +344,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🧠</span>
+        <img class="game-icon" src="/assets/icons/group-brain.webp" alt="">
         <h2>Group Brain</h2>
       </div>
       <p class="hook">No buzzer. No first-right winner. Just vibes and arithmetic.</p>
@@ -311,7 +357,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🎨</span>
+        <img class="game-icon" src="/assets/icons/doodle-chain.webp" alt="">
         <h2>Doodle Chain</h2>
       </div>
       <p class="hook">Telephone, but everyone's terrible at drawing.</p>
@@ -324,7 +370,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">✏️</span>
+        <img class="game-icon" src="/assets/icons/speed-sketch.webp" alt="">
         <h2>Speed Sketch</h2>
       </div>
       <p class="hook">The picture doesn't wait for the end — everyone watches it happen live.</p>
@@ -337,7 +383,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🤐</span>
+        <img class="game-icon" src="/assets/icons/taboo-chain.webp" alt="">
         <h2>Taboo Chain</h2>
       </div>
       <p class="hook">Describe it without saying the words you'd normally reach for first.</p>
@@ -350,7 +396,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">⚖️</span>
+        <img class="game-icon" src="/assets/icons/fibbers-court.webp" alt="">
         <h2>Fibbers' Court</h2>
       </div>
       <p class="hook">A real fact loses its ending. Everyone fakes the missing piece.</p>
@@ -363,7 +409,7 @@
 
     <div class="card hot">
       <div class="row tight" style="margin-bottom:4px">
-        <span class="game-emoji">🏆</span>
+        <img class="game-icon" src="/assets/icons/tier-list-live.webp" alt="">
         <h2>Tier List Live</h2>
       </div>
       <p class="hook">Rank it alone first. Then fight for it in front of everyone.</p>
@@ -371,6 +417,19 @@
       <div class="row tight">
         <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/tier-list-live/present.html'">Play now</button>
         <button class="ghost" onclick="location.href='/tier-list-live/'">I have a code</button>
+      </div>
+    </div>
+
+    <div class="card hot">
+      <div class="row tight" style="margin-bottom:4px">
+        <img class="game-icon" src="/assets/icons/alibi.webp" alt="">
+        <h2>Alibi</h2>
+      </div>
+      <p class="hook">Someone in this room is secretly guilty. Grill them.</p>
+      <p>One phone gets privately accused of a silly crime — the room only sees a vague version of it. Everyone else writes one interrogation question, then watches the suspect answer them all live on the big screen before the room votes on who they think did it. Correct guesses score, and the suspect scores for every vote they fool.</p>
+      <div class="row tight">
+        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/alibi/present.html'">Play now</button>
+        <button class="ghost" onclick="location.href='/alibi/'">I have a code</button>
       </div>
     </div>
   </div>

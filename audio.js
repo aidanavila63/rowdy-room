@@ -259,7 +259,24 @@
 
     /* a quick bright-to-dark sweep for slide/screen transitions (the       */
     /* end-of-night recap uses this between slides)                        */
-    whoosh: function () { noise({ freq: 5200, sweepTo: 500, filter: 'bandpass', dur: 0.2, gain: 0.13 }); }
+    whoosh: function () { noise({ freq: 5200, sweepTo: 500, filter: 'bandpass', dur: 0.2, gain: 0.13 }); },
+
+    /* the one negative sting the whole app was missing — a harsh, quick    */
+    /* detuned buzz for "wrong, try again" moments (a blocked taboo word, a  */
+    /* missed live guess) that need to read as a miss without being a        */
+    /* punishing, long sound, since the player gets to immediately retry     */
+    buzz: function () {
+      tone({ from: 220, to: 110, dur: 0.22, gain: 0.26, type: 'sawtooth', cutoff: 900 });
+      tone({ from: 207, to: 104, dur: 0.22, gain: 0.18, type: 'sawtooth', cutoff: 900 });
+      noise({ freq: 300, filter: 'lowpass', dur: 0.12, gain: 0.1 });
+    },
+
+    /* a satisfying "locked in" thunk-click — reserved for a submit/confirm  */
+    /* moment that should feel more final than the generic 'blip' tap        */
+    lockin: function () {
+      kick({ gain: 0.22, dur: 0.1, from: 180, to: 70 });
+      tone({ from: 1400, to: 900, dur: 0.05, gain: 0.12, type: 'square' });
+    }
   };
 
   var debug = {
@@ -329,6 +346,24 @@
       hat:  [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1,
              1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
       twinkle: [93, 96, 98, 100]
+    },
+    /* the podium/final screen used to go dead silent after the one-shot
+       "gameover" sting rang out — every other phase (lobby, round) gets a
+       full music bed, so the single biggest moment in the whole app had
+       the least music under it. A bright, driving I–IV–V–I progression in
+       C major (the most unambiguously "triumphant" cadence there is),
+       picked up right where the sting's echo tail fades out. */
+    victory: {
+      bpm: 112,
+      bass: [48, null, null, null, 48, null, 55, null,  53, null, null, null, 53, null, 60, null,
+             55, null, null, null, 55, null, 62, null,  48, null, null, null, 48, null, 55, null],
+      lead: [null, 64, null, 67, null, 72, null, 76,  null, 65, null, 69, null, 72, null, 77,
+             null, 67, null, 71, null, 74, null, 79,  null, 76, null, 72, null, 67, null, 64],
+      pad:  [64, null, null, null, null, null, null, null,  69, null, null, null, null, null, null, null,
+             71, null, null, null, null, null, null, null,  64, null, null, null, null, null, null, null],
+      hat:  [1, 0, 1, 0, 1, 0, 1, 1,  1, 0, 1, 0, 1, 0, 1, 1,
+             1, 0, 1, 0, 1, 0, 1, 1,  1, 0, 1, 0, 1, 0, 1, 1],
+      twinkle: [72, 76, 79, 84, 88]
     }
   };
 

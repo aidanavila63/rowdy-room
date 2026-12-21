@@ -127,11 +127,11 @@
       return;
     }
     if (m.t === 'blocked') {
-      if (m.to === me.id) { A.sfx('bye'); MLT.toast('Can’t say "' + m.word + '" — try another clue'); shakeClue(); }
+      if (m.to === me.id) { A.sfx('buzz'); MLT.toast('Can’t say "' + m.word + '" — try another clue'); shakeClue(); }
       return;
     }
     if (m.t === 'wrong') {
-      if (m.to === me.id) { A.sfx('bye'); MLT.toast('Not quite — try again'); shakeGuess(); }
+      if (m.to === me.id) { A.sfx('buzz'); MLT.toast('Not quite — try again'); shakeGuess(); }
       return;
     }
     if (m.t === 'full' && m.to === me.id) {

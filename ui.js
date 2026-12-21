@@ -288,6 +288,20 @@
 
     screenShake();
     flashBurst(colors[0]);
+    bannerCelebrate();
+  }
+
+  /* Punches the current screen's podium key art (if it has one) exactly
+     when confetti fires, so the banner reads as part of the win moment
+     instead of a static image sitting under all the actual celebration. */
+  function bannerCelebrate() {
+    if (reduced) return;
+    var b = document.querySelector('.screen:not(.hidden) .final-banner');
+    if (!b) return;
+    b.classList.remove('celebrate');
+    void b.offsetWidth; /* restart the animation even if one is already playing */
+    b.classList.add('celebrate');
+    setTimeout(function () { b.classList.remove('celebrate'); }, 950);
   }
 
   /* ------------------------------------------------------------------ */
@@ -584,6 +598,31 @@
     badge.textContent = '🤖 TESTER MODE';
     badge.style.cssText = 'border-color:var(--gold);color:var(--gold);margin-left:8px;flex:none';
     container.appendChild(badge);
+  }
+
+  /* Removes the badge markTesterBadge adds, if present. The badge lives in
+     the static header bar, not inside any screen the normal game re-renders,
+     so nothing else ever clears it — without this, once a tab has used
+     tester mode even one time, every later room it creates (real ones
+     included) would carry the "TESTER MODE" tag forever. */
+  function clearTesterBadge(container) {
+    if (!container) return;
+    var badge = container.querySelector('.tester-badge');
+    if (badge) badge.parentNode.removeChild(badge);
+  }
+
+  /* One call to fully leave tester mode: stops the bot loop so it can never
+     outlive the room it was running for, clears G.testerMode so a later
+     room made in this same tab isn't silently still "tester" underneath,
+     and removes the visible badge. Call this at the top of both newRoom()
+     and closeRoom(), unconditionally — it's a safe no-op when tester mode
+     was never used. Returns null so callers can reassign their botTimer
+     variable straight from the call: botTimer = MLT.exitTesterMode(...). */
+  function exitTesterMode(G, botTimer, badgeContainer) {
+    if (botTimer) clearInterval(botTimer);
+    if (G) G.testerMode = false;
+    clearTesterBadge(badgeContainer);
+    return null;
   }
 
   function store(key, val) {
@@ -1115,7 +1154,8 @@
     touchPresence: touchPresence, isPlayerActive: isPlayerActive, activePlayers: activePlayers,
     startHeartbeat: startHeartbeat, watchHostLiveness: watchHostLiveness,
     TESTER_CODE: TESTER_CODE, parseTesterCode: parseTesterCode, makeBotPlayer: makeBotPlayer,
-    enterTesterMode: enterTesterMode, startBotLoop: startBotLoop, markTesterBadge: markTesterBadge
+    enterTesterMode: enterTesterMode, startBotLoop: startBotLoop, markTesterBadge: markTesterBadge,
+    clearTesterBadge: clearTesterBadge, exitTesterMode: exitTesterMode
   });
 
   /* Self-mounting: ui.js loads at the end of <body> on every page (host,
