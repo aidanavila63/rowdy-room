@@ -641,18 +641,19 @@
   /* shuffle playlist — chain a few games together under one room code   */
   /* ------------------------------------------------------------------ */
   var GAMES = [
-    { slug: 'most-likely-to', name: 'Most Likely To', emoji: '🎉' },
-    { slug: 'would-you-rather', name: 'Would You Rather', emoji: '🌶️' },
-    { slug: 'two-truths', name: 'Two Truths and a Room', emoji: '🤥' },
-    { slug: 'hill-to-die-on', name: 'Hill to Die On', emoji: '⛰️' },
-    { slug: 'hometown-trivia', name: 'Hometown Trivia', emoji: '🏠' },
-    { slug: 'confidently-wrong', name: 'Confidently Wrong', emoji: '🎯' },
-    { slug: 'group-brain', name: 'Group Brain', emoji: '🧠' },
-    { slug: 'doodle-chain', name: 'Doodle Chain', emoji: '🎨' },
-    { slug: 'speed-sketch', name: 'Speed Sketch', emoji: '✏️' },
-    { slug: 'taboo-chain', name: 'Taboo Chain', emoji: '🤐' },
-    { slug: 'fibbers-court', name: "Fibbers' Court", emoji: '⚖️' },
-    { slug: 'tier-list-live', name: 'Tier List Live', emoji: '🏆' }
+    { slug: 'most-likely-to', name: 'Most Likely To', emoji: '🎉', mode: 'versus' },
+    { slug: 'would-you-rather', name: 'Would You Rather', emoji: '🌶️', mode: 'versus' },
+    { slug: 'two-truths', name: 'Two Truths and a Room', emoji: '🤥', mode: 'versus' },
+    { slug: 'hill-to-die-on', name: 'Hill to Die On', emoji: '⛰️', mode: 'versus' },
+    { slug: 'hometown-trivia', name: 'Hometown Trivia', emoji: '🏠', mode: 'versus' },
+    { slug: 'confidently-wrong', name: 'Confidently Wrong', emoji: '🎯', mode: 'versus' },
+    { slug: 'group-brain', name: 'Group Brain', emoji: '🧠', mode: 'versus' },
+    { slug: 'doodle-chain', name: 'Doodle Chain', emoji: '🎨', mode: 'versus' },
+    { slug: 'speed-sketch', name: 'Speed Sketch', emoji: '✏️', mode: 'versus' },
+    { slug: 'taboo-chain', name: 'Taboo Chain', emoji: '🤐', mode: 'versus' },
+    { slug: 'fibbers-court', name: "Fibbers' Court", emoji: '⚖️', mode: 'versus' },
+    { slug: 'tier-list-live', name: 'Tier List Live', emoji: '🏆', mode: 'versus' },
+    { slug: 'alibi', name: 'Alibi', emoji: '🕵️', mode: 'versus' }
   ];
 
   function gameInfo(slug) {

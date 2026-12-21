@@ -132,6 +132,37 @@
   .section-head .kicker { white-space: nowrap; }
   .section-head .rule { flex: 1 1 auto; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
 
+  /* ---- co-op / versus filter ---- */
+  .mode-filter { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .mode-filter button {
+    width: auto; padding: 8px 16px; border-radius: 999px;
+    font-family: var(--mono); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: none;
+    background: rgba(3, 6, 20, 0.8); border: 1px solid var(--line); color: var(--dim);
+    box-shadow: none; transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+  }
+  .mode-filter button:hover { color: var(--ink); border-color: var(--cyan); }
+  .mode-filter button.active {
+    color: var(--cyan); border-color: var(--cyan); background: rgba(34, 230, 255, 0.1);
+    box-shadow: 0 0 14px rgba(34, 230, 255, 0.22);
+  }
+  .mode-filter button .mf-count { opacity: 0.7; }
+  p.mode-empty {
+    font-family: var(--mono); font-size: 13px; color: var(--dimmer);
+    font-style: italic; margin: -4px 0 18px;
+  }
+  .mode-badge {
+    display: inline-flex; align-items: center; flex: 0 0 auto;
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase;
+    padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .mode-badge.versus {
+    color: var(--magenta); border: 1px solid rgba(255, 45, 149, 0.4); background: rgba(255, 45, 149, 0.08);
+  }
+  .mode-badge.coop {
+    color: var(--lime); border: 1px solid rgba(182, 255, 59, 0.4); background: rgba(182, 255, 59, 0.08);
+  }
   .live-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
   .live-grid .card.hot { margin-top: 0; display: flex; flex-direction: column; }
   .live-grid .card.hot .row.tight:first-child { align-items: flex-start; }
@@ -263,11 +294,21 @@
     <div class="rule"></div>
   </div>
 
+  <div class="mode-filter" role="group" aria-label="Filter games by mode">
+    <button type="button" class="active" data-mode="all" aria-pressed="true">All <span class="mf-count"></span></button>
+    <button type="button" data-mode="versus" aria-pressed="false">⚔️ Versus</button>
+    <button type="button" data-mode="coop" aria-pressed="false">🤝 Co-op</button>
+  </div>
+  <p class="mode-empty hidden" id="modeEmpty">No co-op games here yet — one's in the works. Check back soon.</p>
+
   <div class="live-grid">
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/most-likely-to.webp" alt="">
-        <h2>Most Likely To</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/most-likely-to.webp" alt="">
+          <h2>Most Likely To</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">The question every friend group already argues about — now it's official.</p>
       <p>A prompt drops on the big screen — who's most likely to fake their own death, marry into royalty, end up running a cult — and everyone votes at once. The board lights up with who got picked and by how much, and the score climbs from there.</p>
@@ -277,10 +318,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/would-you-rather.webp" alt="">
-        <h2>Would You Rather</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/would-you-rather.webp" alt="">
+          <h2>Would You Rather</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Every question gets a little worse than the last. On purpose.</p>
       <p>Two options, one vote each round. Whichever side the room favors less becomes the new baseline, so the dares ratchet up ladder by ladder until someone's stuck picking the lesser evil of something genuinely unhinged.</p>
@@ -290,10 +334,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/two-truths.webp" alt="">
-        <h2>Two Truths and a Room</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/two-truths.webp" alt="">
+          <h2>Two Truths and a Room</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Everyone's a liar tonight. Vote to catch whose lie is whose.</p>
       <p>Before playing, everyone quietly writes one true fact and one convincing lie about themselves. Each round surfaces one player's pair, and the room votes on which is the lie — score for spotting it, or for fooling everyone who got it wrong.</p>
@@ -303,10 +350,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/hill-to-die-on.webp" alt="">
-        <h2>Hill to Die On</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/hill-to-die-on.webp" alt="">
+          <h2>Hill to Die On</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Pick a side. Then defend it, out loud, while everyone watches to see if you cave.</p>
       <p>A hot take drops and everyone slides from disagree to agree along a line. The two people furthest apart get thirty seconds to argue their case live, then the room votes again to see who actually swayed anybody.</p>
@@ -316,10 +366,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/hometown-trivia.webp" alt="">
-        <h2>Hometown Trivia</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/hometown-trivia.webp" alt="">
+          <h2>Hometown Trivia</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">How well do you actually know these people?</p>
       <p>Everyone quietly writes a few true facts about themselves at the start. Each round, one gets read out with no name attached, and the room has to guess who it belongs to — the author scores every time they stump someone.</p>
@@ -329,10 +382,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/confidently-wrong.webp" alt="">
-        <h2>Confidently Wrong</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/confidently-wrong.webp" alt="">
+          <h2>Confidently Wrong</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Trivia with a wager attached to your ego.</p>
       <p>Standard multiple-choice trivia, except before locking in your answer you also bet ×1, ×2, or ×3 on how sure you are. Nail it and the wager pays off; miss it and it costs you the same amount — swagger is a real risk here.</p>
@@ -342,10 +398,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/group-brain.webp" alt="">
-        <h2>Group Brain</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/group-brain.webp" alt="">
+          <h2>Group Brain</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">No buzzer. No first-right winner. Just vibes and arithmetic.</p>
       <p>A numeric question drops on the big screen — how many bones in a hand, how tall is Everest — and everyone types their own guess. Points scale with how close you land, and the room's average gets revealed too, because the crowd is sometimes smarter than any one guesser.</p>
@@ -355,10 +414,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/doodle-chain.webp" alt="">
-        <h2>Doodle Chain</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/doodle-chain.webp" alt="">
+          <h2>Doodle Chain</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Telephone, but everyone's terrible at drawing.</p>
       <p>One phone draws a prompt, the next phone sees only that drawing and has to caption it, the next sees only the caption and draws that — on and on around the whole room. No scoring here; once every chain unravels on the big screen, the room just votes for its favorite.</p>
@@ -368,10 +430,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/speed-sketch.webp" alt="">
-        <h2>Speed Sketch</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/speed-sketch.webp" alt="">
+          <h2>Speed Sketch</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">The picture doesn't wait for the end — everyone watches it happen live.</p>
       <p>One player gets a secret word and starts drawing against the clock, and every stroke streams straight to everyone else's phone as it happens. The rest of the room free-types guesses in real time — the faster you're right, the more it's worth, and the artist's score depends on how many people actually read it.</p>
@@ -381,10 +446,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/taboo-chain.webp" alt="">
-        <h2>Taboo Chain</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/taboo-chain.webp" alt="">
+          <h2>Taboo Chain</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Describe it without saying the words you'd normally reach for first.</p>
       <p>One phone gets a secret phrase plus three words it can't use, then races the clock typing clues while the room free-types guesses from what comes through. Slip and use a banned word and the clue gets blocked before anyone even sees it — no do-overs, just try again.</p>
@@ -394,10 +462,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/fibbers-court.webp" alt="">
-        <h2>Fibbers' Court</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/fibbers-court.webp" alt="">
+          <h2>Fibbers' Court</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">A real fact loses its ending. Everyone fakes the missing piece.</p>
       <p>The big screen shows a fill-in-the-blank fact with the answer hidden. Every phone privately writes a fake, and the room votes anonymously for whichever one they believe is real — score for finding the truth, or for every vote your fake fooled.</p>
@@ -407,10 +478,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/tier-list-live.webp" alt="">
-        <h2>Tier List Live</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/tier-list-live.webp" alt="">
+          <h2>Tier List Live</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Rank it alone first. Then fight for it in front of everyone.</p>
       <p>Everyone privately sorts the same items into S/A/B/C tiers on their own phone, then the room builds one shared tier list together in real time — grab an item before someone else does. Whatever gets fought over most gets one live argue-and-vote, and you score for how close your private list landed to where the group ends up.</p>
@@ -420,10 +494,13 @@
       </div>
     </div>
 
-    <div class="card hot">
-      <div class="row tight" style="margin-bottom:4px">
-        <img class="game-icon" src="/assets/icons/alibi.webp" alt="">
-        <h2>Alibi</h2>
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/alibi.webp" alt="">
+          <h2>Alibi</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Someone in this room is secretly guilty. Grill them.</p>
       <p>One phone gets privately accused of a silly crime — the room only sees a vague version of it. Everyone else writes one interrogation question, then watches the suspect answer them all live on the big screen before the room votes on who they think did it. Correct guesses score, and the suspect scores for every vote they fool.</p>
@@ -452,6 +529,39 @@
     var rest = picks.slice(1).map(function (g) { return g.slug; });
     location.href = '/' + first.slug + '/present.html' + (rest.length ? '?pl=' + rest.join(',') : '');
   }
+
+  (function initModeFilter() {
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.live-grid .card.hot[data-mode]'));
+    var buttons = Array.prototype.slice.call(document.querySelectorAll('.mode-filter button'));
+    var emptyMsg = document.getElementById('modeEmpty');
+    if (!cards.length || !buttons.length) return;
+
+    var allBtn = buttons.filter(function (b) { return b.dataset.mode === 'all'; })[0];
+    if (allBtn) {
+      var countEl = allBtn.querySelector('.mf-count');
+      if (countEl) countEl.textContent = cards.length;
+    }
+
+    function applyFilter(mode) {
+      var visible = 0;
+      cards.forEach(function (c) {
+        var show = mode === 'all' || c.dataset.mode === mode;
+        c.classList.toggle('hidden', !show);
+        if (show) visible++;
+      });
+      if (emptyMsg) emptyMsg.classList.toggle('hidden', visible > 0);
+    }
+
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        buttons.forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        applyFilter(btn.dataset.mode);
+      });
+    });
+  })();
 </script>
 </body>
 </html>
