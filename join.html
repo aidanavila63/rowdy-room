@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Join a Room · Rowdy Room</title>
+<meta name="description" content="Join a Rowdy Room — enter a code, or browse public games that are open right now.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .join-head { text-align: center; margin-bottom: 22px; padding-top: 10px; }
+  .join-head h1 { margin: 6px 0 8px; }
+  .join-head p { max-width: 48ch; margin: 0 auto; }
+
+  .tab-row { display: flex; gap: 8px; justify-content: center; margin-bottom: 20px; }
+  .tab-row button {
+    width: auto; padding: 9px 18px; border-radius: 999px;
+    font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: none; background: rgba(3,6,20,0.8); border: 1px solid var(--line); color: var(--dim);
+    box-shadow: none;
+  }
+  .tab-row button:hover:not(:disabled) { transform: none; box-shadow: none; color: var(--ink); border-color: var(--cyan); }
+  .tab-row button.active { color: var(--cyan); border-color: var(--cyan); background: rgba(34,230,255,0.1); box-shadow: 0 0 14px rgba(34,230,255,0.22); }
+
+  .code-card { text-align: center; }
+  .code-input {
+    font-family: var(--mono); font-size: 32px; letter-spacing: 0.3em; text-align: center;
+    text-transform: uppercase; max-width: 220px; margin: 14px auto 4px; padding: 12px 10px;
+  }
+  .code-status { min-height: 18px; font-size: 12.5px; color: var(--dimmer); margin: 10px 0 0; }
+  .code-status.err { color: var(--magenta); }
+  .code-status.ok { color: var(--lime); }
+
+  .pub-list { display: grid; gap: 10px; margin-top: 4px; }
+  .pub-row { display: flex; align-items: center; gap: 12px; }
+  .pub-row img { width: 40px; height: 40px; border-radius: 9px; flex: none; }
+  .pub-row .nm { font-weight: 700; font-size: 14.5px; }
+  .pub-row .n { font-size: 12px; color: var(--dimmer); font-family: var(--mono); }
+  .pub-row .grow-info { flex: 1 1 auto; min-width: 0; }
+  .pub-empty { text-align: center; color: var(--dimmer); font-size: 13px; padding: 20px 10px; }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// JOIN</span></a>
+  </div>
+
+  <div class="join-head">
+    <span class="kicker">Join a room</span>
+    <h1>Where's the party?</h1>
+    <p>Type the code from the big screen, or pick a public room someone else already opened up.</p>
+  </div>
+
+  <div class="tab-row" role="tablist">
+    <button type="button" class="active" data-tab="code" aria-pressed="true">🔑 Enter Code</button>
+    <button type="button" data-tab="public" aria-pressed="false">🌐 Browse Public Games</button>
+  </div>
+
+  <!-- ================= ENTER CODE ================= -->
+  <section id="tabCode">
+    <div class="card hot code-card">
+      <div class="kicker">Room code</div>
+      <input type="text" id="codeInput" class="code-input" maxlength="4" autocomplete="off" spellcheck="false" placeholder="ABCD">
+      <div><button class="big" id="btnFind" style="margin-top:10px">Find room</button></div>
+      <p class="code-status" id="codeStatus"></p>
+    </div>
+  </section>
+
+  <!-- ================= BROWSE PUBLIC ================= -->
+  <section id="tabPublic" class="hidden">
+    <div class="pub-list" id="pubList"></div>
+    <p class="pub-empty hidden" id="pubEmpty">No public games open right now — ask a friend to host one, or <a href="/host.html">host your own</a>.</p>
+  </section>
+
+</div>
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script>
+(function () {
+  var $ = MLT.$, el = MLT.el;
+
+  function transportParams() {
+    var out = '';
+    var b = MLT.qs('bus'); if (b) out += '&bus=' + encodeURIComponent(b);
+    var r = MLT.qs('relay'); if (r) out += '&relay=' + encodeURIComponent(r);
+    return out;
+  }
+
+  /* ---- tabs ---- */
+  var tabButtons = document.querySelectorAll('.tab-row button');
+  function setTab(name) {
+    tabButtons.forEach(function (b) {
+      var on = b.dataset.tab === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('#tabCode').classList.toggle('hidden', name !== 'code');
+    $('#tabPublic').classList.toggle('hidden', name !== 'public');
+    if (name === 'public') startBrowsing();
+  }
+  tabButtons.forEach(function (b) { b.addEventListener('click', function () { setTab(b.dataset.tab); }); });
+
+  /* ---- enter code ---- */
+  var codeInput = $('#codeInput');
+  codeInput.addEventListener('input', function () {
+    codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  });
+  codeInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#btnFind').click(); });
+  var urlCode = (MLT.qs('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  if (urlCode) codeInput.value = urlCode;
+
+  var lookupDir = null, lookupTimer = null;
+  $('#btnFind').addEventListener('click', function () {
+    var code = codeInput.value;
+    var status = $('#codeStatus');
+    if (code.length !== 4) {
+      status.textContent = 'Enter the 4-character room code.';
+      status.className = 'code-status err';
+      codeInput.focus();
+      return;
+    }
+    $('#btnFind').disabled = true;
+    status.className = 'code-status';
+    status.textContent = 'Looking for that room…';
+
+    if (lookupDir) { lookupDir.close(); lookupDir = null; }
+    clearTimeout(lookupTimer);
+    lookupDir = MLT.createDirectory();
+    var done = false;
+    lookupDir.subscribe(MLT.dirLookupTopic(code), function (topic, msg) {
+      if (done) return;
+      if (!msg || !msg.slug) return;
+      done = true;
+      clearTimeout(lookupTimer);
+      status.className = 'code-status ok';
+      status.textContent = "Found it \u2014 that's " + (MLT.gameInfo(msg.slug) ? MLT.gameInfo(msg.slug).name : msg.slug) + '. Taking you there…';
+      setTimeout(function () {
+        location.href = '/' + msg.slug + '/?r=' + code + transportParams();
+      }, 350);
+    });
+    lookupTimer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      $('#btnFind').disabled = false;
+      status.className = 'code-status err';
+      status.textContent = "No open room with that code \u2014 double-check it, or ask the host to make sure it's still up.";
+      if (lookupDir) { lookupDir.close(); lookupDir = null; }
+    }, 4500);
+  });
+
+  /* ---- browse public games ---- */
+  var browsing = false, pubDir = null, rooms = {}, sweepTimer = null;
+
+  function renderPub() {
+    var list = $('#pubList');
+    list.innerHTML = '';
+    var now = Date.now();
+    var alive = Object.keys(rooms)
+      .map(function (code) { return Object.assign({ code: code }, rooms[code]); })
+      .filter(function (r) { return (now - r.ts) < MLT.DIR_STALE_MS; })
+      .sort(function (a, b) { return b.ts - a.ts; });
+
+    $('#pubEmpty').classList.toggle('hidden', alive.length > 0);
+
+    alive.forEach(function (r) {
+      var row = el('div', { class: 'card hot pub-row' }, [
+        el('img', { src: '/assets/icons/' + r.slug + '.webp', alt: '' }),
+        el('div', { class: 'grow-info' }, [
+          el('div', { class: 'nm' }, [document.createTextNode(r.emoji + ' ' + r.name)]),
+          el('div', { class: 'n', text: r.n + (r.n === 1 ? ' player' : ' players') + ' \u00b7 ' + r.code })
+        ]),
+        el('button', {
+          class: 'big', style: 'width:auto;padding-left:24px;padding-right:24px', text: 'Join',
+          onclick: function () { location.href = '/' + r.slug + '/?r=' + r.code + transportParams(); }
+        })
+      ]);
+      list.appendChild(row);
+    });
+  }
+
+  function startBrowsing() {
+    if (browsing) return;
+    browsing = true;
+    pubDir = MLT.createDirectory();
+    pubDir.subscribe('mltg2/pub/+', function (topic, msg) {
+      var code = topic.split('/').pop();
+      if (!msg) { delete rooms[code]; } else { rooms[code] = msg; }
+      renderPub();
+    });
+    renderPub();
+    sweepTimer = setInterval(renderPub, 4000);
+  }
+
+  setTab('code');
+  setTimeout(function () { if (!codeInput.value) codeInput.focus(); }, 50);
+})();
+</script>
+</body>
+</html>

@@ -661,6 +661,53 @@
     return null;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* room directory — lets a global (not per-game) screen find a room     */
+  /* without already knowing its game: a bare "enter code" box can resolve */
+  /* which game a code belongs to, and a "browse public games" list can    */
+  /* show every room whose host opted into being listed. Built on top of   */
+  /* MLT.createDirectory() in bus.js, which is just a plain pub/sub        */
+  /* connection to the same brokers games already use — this just agrees   */
+  /* on the two topic shapes both the host side and the browse/lookup      */
+  /* side need to use the same way.                                        */
+  /* ------------------------------------------------------------------ */
+  function dirLookupTopic(code) { return 'mltg2/lookup/' + code; }
+  function dirPubTopic(code) { return 'mltg2/pub/' + code; }
+
+  /* Host side: call once right after a room is (re)created, again any time
+     the player count changes, and periodically (every ~20s) while the room
+     stays open — a public listing with no freshness signal would otherwise
+     show a room forever even after the host's tab crashed without a clean
+     close. opts: { code, slug, vis: 'public'|'private', n: player count }. */
+  function announceRoom(dir, opts) {
+    if (!dir || !opts || !opts.code) return;
+    dir.publish(dirLookupTopic(opts.code), { v: 1, slug: opts.slug, vis: opts.vis, ts: Date.now() }, true);
+    if (opts.vis === 'public') {
+      var info = gameInfo(opts.slug) || {};
+      dir.publish(dirPubTopic(opts.code), {
+        v: 1, slug: opts.slug, name: info.name || opts.slug, emoji: info.emoji || '🎮',
+        n: opts.n || 0, ts: Date.now()
+      }, true);
+    } else {
+      dir.publish(dirPubTopic(opts.code), null, true); /* not (or no longer) public — clear any old listing */
+    }
+  }
+
+  /* Host side: call on room close (and when a room goes from public back to
+     private) so it stops showing up anywhere for anyone who looks it up. */
+  function clearRoomAnnounce(dir, code) {
+    if (!dir || !code) return;
+    dir.publish(dirLookupTopic(code), null, true);
+    dir.publish(dirPubTopic(code), null, true);
+  }
+
+  /* A directory-listed entry older than this is treated as dead rather than
+     trusted forever — covers a host whose tab closed, crashed, or lost power
+     without ever sending the clearing message. Comfortably longer than the
+     ~20s re-announce interval hosts use, so a couple of missed beats don't
+     make a genuinely open room flicker out of the list. */
+  var DIR_STALE_MS = 65000;
+
   function shuffleGames(n) {
     var pool = GAMES.slice();
     for (var i = pool.length - 1; i > 0; i--) {
@@ -1146,6 +1193,8 @@
     uid: uid, store: store, confetti: confetti, countUp: countUp, reduced: reduced,
     screenShake: screenShake, flashBurst: flashBurst,
     GAMES: GAMES, gameInfo: gameInfo, shuffleGames: shuffleGames,
+    dirLookupTopic: dirLookupTopic, dirPubTopic: dirPubTopic,
+    announceRoom: announceRoom, clearRoomAnnounce: clearRoomAnnounce, DIR_STALE_MS: DIR_STALE_MS,
     renderPlaylistCTA: renderPlaylistCTA, handleAdvance: handleAdvance,
     handleLobbyPoll: handleLobbyPoll, renderNightRecap: renderNightRecap,
     avatarPref: avatarPref, setAvatarPref: setAvatarPref, mountAvatarPicker: mountAvatarPicker,

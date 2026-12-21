@@ -15,6 +15,7 @@
   var helloTimer = null, clockTimer = null;
   var confettied = false;
   var soundedRound = -1;
+  var isPending = false;    /* knocking on a private room, waiting to be let in */
 
   var urlCode = (MLT.qs('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   $('#code').value = urlCode || me.code || '';
@@ -119,17 +120,39 @@
       MLT.toast('Room is full (10/10) — try another room');
       return;
     }
+    if (m.t === 'pending' && m.to === me.id) {
+      isPending = true;
+      show('wait');
+      $('#waitHi').textContent = "You're in, " + me.name + '!';
+      $('#waitMsg').textContent = '✋ Waiting for the host to let you in…';
+      return;
+    }
+    if (m.t === 'declined' && m.to === me.id) {
+      isPending = false;
+      clearInterval(helloTimer);
+      if (bus) { bus.close(); bus = null; }
+      show('join');
+      MLT.toast("The host didn't let you in this time");
+      return;
+    }
     if (m.t !== 'state') return;
     if (typeof m.seq === 'number' && m.seq <= lastSeq) return;
     lastSeq = m.seq;
     if (typeof m.now === 'number') skew = m.now - Date.now();
     S = m.s;
+    var amIIn = S.players.some(function (p) { return p.id === me.id; });
+    /* Still knocking on a private room: a state broadcast doesn't include
+       us yet (private rooms never add us to the roster until admitted), so
+       stay on the "waiting to be let in" screen instead of letting the
+       normal render() path overwrite it with the generic lobby view. */
+    if (isPending && !amIIn) return;
+    isPending = false;
     /* Not in the roster? Normally that means we dropped and should say
        hello again — but not if we just chose to leave: our own socket is
        still open for the moment it takes to navigate away, so we'd
        otherwise see the presenter's own "you're gone" broadcast and
        immediately rejoin ourselves. */
-    if (!leaving && !S.players.some(function (p) { return p.id === me.id; })) sayHello();
+    if (!leaving && !amIIn) sayHello();
     render();
   }
 

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Host a Room · Rowdy Room</title>
+<meta name="description" content="Start a Rowdy Room — choose private or public, then pick a game.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .host-step { padding: 10px 0 40px; }
+  .host-head { text-align: center; margin-bottom: 26px; }
+  .host-head h1 { margin: 6px 0 8px; }
+  .host-head p { max-width: 48ch; margin: 0 auto; }
+  .back-link { font-family: var(--mono); font-size: 12.5px; color: var(--dimmer); text-decoration: none; }
+  .back-link:hover { color: var(--cyan); }
+
+  .vis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 22px; }
+  .vis-card { cursor: pointer; text-align: left; }
+  .vis-card .em { font-size: 30px; line-height: 1; display: block; margin-bottom: 10px; }
+  .vis-card h3 { margin: 0 0 6px; font-size: 17px; }
+  .vis-card p { font-size: 13.5px; margin: 0; }
+  .vis-card:hover { border-color: var(--cyan); box-shadow: 0 0 34px rgba(34, 230, 255, 0.16); }
+
+  .game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 22px; }
+  .game-pick {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    text-align: center; padding: 16px 10px; cursor: pointer;
+  }
+  .game-pick img { width: 46px; height: 46px; border-radius: 10px; }
+  .game-pick .nm { font-weight: 700; font-size: 13.5px; line-height: 1.3; }
+  .game-pick .mode-badge { font-size: 9px; padding: 3px 8px; }
+  .game-pick:hover { border-color: var(--cyan); box-shadow: 0 0 28px rgba(34, 230, 255, 0.15); }
+
+  .vis-pill-row { display: flex; justify-content: center; margin-bottom: 18px; }
+  .vis-pill {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em;
+    text-transform: uppercase; padding: 6px 14px; border-radius: 999px;
+    border: 1px solid var(--line-hi); color: var(--dim); background: rgba(3,6,20,0.6);
+  }
+  .vis-pill.public { color: var(--lime); border-color: rgba(182,255,59,0.4); }
+  .vis-pill.private { color: var(--magenta); border-color: rgba(255,45,149,0.4); }
+
+  .mode-badge {
+    display: inline-flex; align-items: center; font-family: var(--mono); font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px;
+  }
+  .mode-badge.versus { color: var(--magenta); border: 1px solid rgba(255, 45, 149, 0.4); background: rgba(255, 45, 149, 0.08); }
+  .mode-badge.coop { color: var(--lime); border: 1px solid rgba(182, 255, 59, 0.4); background: rgba(182, 255, 59, 0.08); }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// HOST</span></a>
+  </div>
+
+  <!-- ================= STEP 1: PRIVATE OR PUBLIC ================= -->
+  <section id="step1" class="host-step">
+    <div class="host-head">
+      <span class="kicker">Step 1 of 2</span>
+      <h1>Private or public?</h1>
+      <p>This decides who can find your room — you can see the join code and QR either way once it's up.</p>
+    </div>
+    <div class="vis-grid">
+      <div class="card hot vis-card" data-vis="private" tabindex="0" role="button">
+        <span class="em">🔒</span>
+        <h3>Private</h3>
+        <p>Only joinable with your exact room code — and even then, you let each person in yourself before they land in the lobby.</p>
+      </div>
+      <div class="card hot vis-card" data-vis="public" tabindex="0" role="button">
+        <span class="em">🌐</span>
+        <h3>Public</h3>
+        <p>Shows up in everyone's "Browse public games" list, and anyone can join straight away — no code, no knocking.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= STEP 2: PICK A GAME ================= -->
+  <section id="step2" class="host-step hidden">
+    <div class="host-head">
+      <a href="#" class="back-link" id="backBtn">‹ Back</a>
+      <div class="vis-pill-row" style="margin-top:14px">
+        <span class="vis-pill" id="visPill"></span>
+      </div>
+      <span class="kicker">Step 2 of 2</span>
+      <h1>Pick a game</h1>
+      <p>You'll land straight on that game's lobby with the room code and QR ready to share.</p>
+    </div>
+    <div class="game-grid" id="gameGrid"></div>
+  </section>
+
+</div>
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script>
+(function () {
+  var $ = MLT.$, el = MLT.el;
+  var vis = null;
+
+  function transportParams() {
+    var out = '';
+    var b = MLT.qs('bus'); if (b) out += '&bus=' + encodeURIComponent(b);
+    var r = MLT.qs('relay'); if (r) out += '&relay=' + encodeURIComponent(r);
+    return out;
+  }
+
+  function showStep(n) {
+    $('#step1').classList.toggle('hidden', n !== 1);
+    $('#step2').classList.toggle('hidden', n !== 2);
+  }
+
+  function pickVis(v) {
+    vis = v;
+    var pill = $('#visPill');
+    pill.textContent = (v === 'public' ? '🌐 Public room' : '🔒 Private room');
+    pill.className = 'vis-pill ' + v;
+    showStep(2);
+  }
+
+  document.querySelectorAll('.vis-card').forEach(function (card) {
+    card.addEventListener('click', function () { pickVis(card.dataset.vis); });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickVis(card.dataset.vis); }
+    });
+  });
+
+  $('#backBtn').addEventListener('click', function (e) { e.preventDefault(); showStep(1); });
+
+  var grid = $('#gameGrid');
+  MLT.GAMES.forEach(function (g) {
+    var badge = el('span', { class: 'mode-badge ' + (g.mode || 'versus'), text: (g.mode === 'coop' ? 'Co-op' : 'Versus') });
+    var pick = el('div', { class: 'card hot game-pick', tabindex: '0', role: 'button' }, [
+      el('img', { src: '/assets/icons/' + g.slug + '.webp', alt: '' }),
+      el('div', { class: 'nm', text: g.name }),
+      badge
+    ]);
+    pick.addEventListener('click', function () {
+      location.href = '/' + g.slug + '/present.html?new=1&vis=' + (vis || 'private') + transportParams();
+    });
+    pick.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick.click(); }
+    });
+    grid.appendChild(pick);
+  });
+
+  showStep(1);
+})();
+</script>
+</body>
+</html>

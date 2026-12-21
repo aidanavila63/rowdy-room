@@ -15,7 +15,7 @@
       packs: MLT.PACKS.map(function (p) { return p.id; }),
       questions: [], players: [], votes: {}, endsAt: null,
       roomQ: [], history: [], host: null, lastCmd: 0, lastActivity: Date.now(),
-      lastSeenAt: {}
+      lastSeenAt: {}, vis: 'public', pending: []
     };
   }
 
@@ -29,9 +29,12 @@
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
   if (!G.lastSeenAt) G.lastSeenAt = {};
+  if (G.vis !== 'public' && G.vis !== 'private') G.vis = 'public';
+  if (!G.pending) G.pending = [];
   save();
 
   var wantNew = MLT.qs('new') === '1';
+  var wantVis = MLT.qs('vis'); /* read before the URL gets cleaned up below */
   var PLAYLIST = (MLT.qs('pl') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
   var PLAYLIST_MODE = MLT.qs('auto') === '1' || PLAYLIST.length > 0;
   if (wantNew) {
@@ -72,10 +75,40 @@
     bus.on(onBusMessage);
   }
 
+  /* ------------------------------------------------------------------ */
+  /* room directory — lets a global "enter code" or "browse public games" */
+  /* screen find this room without already knowing it's Most Likely To.   */
+  /* ------------------------------------------------------------------ */
+  var dir = null;
+  var announceTimer = null;
+
+  function announceNow() {
+    if (!dir) return;
+    MLT.announceRoom(dir, { code: G.code, slug: 'most-likely-to', vis: G.vis, n: G.players.length });
+  }
+
+  function startAnnouncing() {
+    if (dir) dir.close();
+    dir = MLT.createDirectory();
+    announceNow();
+    clearInterval(announceTimer);
+    announceTimer = setInterval(announceNow, 20000);
+  }
+
+  /* clearListing: also publish the "this code no longer exists" clear —
+     used when a room is actually going away, not on a routine reconnect. */
+  function stopAnnouncing(clearListing) {
+    clearInterval(announceTimer);
+    announceTimer = null;
+    if (clearListing && dir) MLT.clearRoomAnnounce(dir, G.code);
+    if (dir) { dir.close(); dir = null; }
+  }
+
   /* Tear down the current room's channel — tells anyone still connected,
      then wipes the retained state so nobody can join a dead room off an
      old QR code or link. */
   function teardownBus(announce) {
+    stopAnnouncing(true);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -85,17 +118,19 @@
   }
 
   /* Fresh room: new code, empty lobby. Settings and question history stay. */
-  function newRoom(forceCode) {
+  function newRoom(forceCode, vis) {
     teardownBus(true);
     botTimer = MLT.exitTesterMode(G, botTimer, $('.brandline'));
     clearInterval(clockTimer);
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
+    G.vis = (vis === 'public' || vis === 'private') ? vis : (G.vis || 'public');
     G.seq = 0;
     G.phase = 'lobby';
     G.round = 0;
     G.votes = {};
     G.endsAt = null;
     G.players = [];
+    G.pending = [];
     G.questions = [];
     G.roomQ = [];
     G.history = [];
@@ -105,6 +140,7 @@
     G.lastSeenAt = {};
     save();
     connect();
+    startAnnouncing();
     show('lobby');
     renderLobby();
     makeQR();
@@ -140,6 +176,7 @@
   /* Go (back) into the saved room — used on a mid-game refresh. */
   function enterRoom() {
     connect();
+    startAnnouncing();
     show(G.phase === 'ask' ? 'ask' : G.phase === 'reveal' ? 'reveal' : G.phase === 'final' ? 'final' : 'lobby');
     renderAll();
     makeQR();
@@ -171,6 +208,7 @@
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
+      announceNow(); /* keep the directory listing's player count (and freshness) current */
     }
   });
 
@@ -225,6 +263,32 @@
     return -1;
   }
   function nameOf(id) { var p = playerById(id); return p ? p.name : '—'; }
+
+  function indexOfPending(id) {
+    for (var i = 0; i < G.pending.length; i++) if (G.pending[i].id === id) return i;
+    return -1;
+  }
+  function admitPending(id) {
+    var i = indexOfPending(id);
+    if (i < 0) return;
+    var q = G.pending[i];
+    G.pending.splice(i, 1);
+    if (G.players.length >= 10) {
+      if (bus) bus.send({ t: 'full', to: id });
+      save(); renderLobby();
+      return;
+    }
+    G.players.push({ id: q.id, name: q.name, pts: 0, emoji: q.emoji || '', color: q.color || '' });
+    A.sfx('join');
+    save(); renderAll(); broadcast(true);
+  }
+  function declinePending(id) {
+    var i = indexOfPending(id);
+    if (i < 0) return;
+    G.pending.splice(i, 1);
+    if (bus) bus.send({ t: 'declined', to: id });
+    save(); renderLobby();
+  }
 
   /* ------------------------------------------------------------------ */
   /* awards — built from what each person actually got voted for         */
@@ -301,14 +365,26 @@
         if (p.name !== m.name) p.name = String(m.name).slice(0, 18);
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
-      } else {
-        if (G.players.length >= 10) {
-          if (bus) bus.send({ t: 'full', to: m.from });
-          return;
-        }
-        G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
-        A.sfx('join');
+        save(); renderAll(); broadcast(true);
+        return;
       }
+      if (G.players.length >= 10) {
+        if (bus) bus.send({ t: 'full', to: m.from });
+        return;
+      }
+      if (G.vis === 'private') {
+        /* Knowing the code isn't enough for a private room — the host has
+           to actually let each person in. */
+        var already = G.pending.some(function (q) { return q.id === m.from; });
+        if (!already) {
+          G.pending.push({ id: m.from, name: String(m.name).slice(0, 18), emoji: m.emoji || '', color: m.color || '' });
+          save(); renderLobby();
+        }
+        if (bus) bus.send({ t: 'pending', to: m.from });
+        return;
+      }
+      G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
+      A.sfx('join');
       save(); renderAll(); broadcast(true);
 
     } else if (m.t === 'bye') {
@@ -321,6 +397,9 @@
            never leave a truly empty room stuck open. */
         if (G.players.length === 0) { closeRoom('Everyone left — room closed'); return; }
         A.sfx('bye'); save(); renderAll(); broadcast(true);
+      } else {
+        var pi = indexOfPending(m.from);
+        if (pi >= 0) { G.pending.splice(pi, 1); save(); renderLobby(); }
       }
 
     } else if (m.t === 'cmd') {
@@ -605,6 +684,25 @@
     }
     $('#joinUrl').textContent = joinUrl().replace(/^https?:\/\//, '');
 
+    var visBtn = $('#visToggle');
+    if (visBtn) {
+      visBtn.textContent = G.vis === 'public' ? '🌐 Public — tap to make private' : '🔒 Private — tap to make public';
+    }
+
+    var knockBox = $('#knockBox');
+    if (knockBox) {
+      knockBox.classList.toggle('hidden', !G.pending.length);
+      var klist = $('#knockList');
+      klist.innerHTML = '';
+      G.pending.forEach(function (q) {
+        klist.appendChild(el('div', { class: 'chip' }, [
+          el('span', { text: q.name }),
+          el('button', { class: 'ghost mini', text: 'Let in', onclick: function () { admitPending(q.id); } }),
+          el('button', { class: 'ghost mini danger', text: 'Decline', onclick: function () { declinePending(q.id); } })
+        ]));
+      });
+    }
+
     var box = $('#lobbyPlayers');
     box.innerHTML = '';
     G.players.forEach(function (p, i) {
@@ -816,6 +914,12 @@
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  if ($('#visToggle')) {
+    $('#visToggle').addEventListener('click', function () {
+      G.vis = G.vis === 'public' ? 'private' : 'public';
+      save(); renderLobby(); announceNow();
+    });
+  }
   $('#toggleTester').addEventListener('click', function (e) {
     e.preventDefault();
     $('#testerBox').classList.remove('hidden');
@@ -888,8 +992,8 @@
 
   /* Where do we land? A game in progress resumes (so a stray refresh mid-round
      doesn't kill it); anything else starts at the front door. */
-  if (PLAYLIST_MODE) newRoom((MLT.qs('r') || '').toUpperCase());
-  else if (wantNew) newRoom();
+  if (PLAYLIST_MODE) newRoom((MLT.qs('r') || '').toUpperCase(), wantVis);
+  else if (wantNew) newRoom(null, wantVis);
   else if (saved && (saved.phase === 'ask' || saved.phase === 'reveal')) enterRoom();
   else openStart();
 

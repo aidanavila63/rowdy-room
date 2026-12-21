@@ -316,8 +316,161 @@
     };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* directory — a lightweight, cross-room channel on the same brokers,   */
+  /* used for exactly two jobs: resolving a bare room code to the game    */
+  /* it's currently running (so a global "enter code" screen can send you */
+  /* to the right game without you having to know it), and listing rooms  */
+  /* whose host chose to go public (so a "browse public games" screen can */
+  /* show something to tap instead of typing a code at all). Unlike       */
+  /* createBus, this isn't scoped to one room/game pair — a single        */
+  /* directory connection can publish or subscribe to any topic, which is */
+  /* exactly what a global (not per-room) page needs. Retained messages   */
+  /* do the same job they do for game state: whoever subscribes next gets */
+  /* the current value immediately, no polling required. */
+  function createDirectory() {
+    var mode = qs('bus') || 'mqtt';
+    var urls = (qs('relay') || '').split(',').filter(Boolean);
+    if (!urls.length) urls = BROKERS;
+
+    var conns = [], closed = false, status = 'connecting', statusCbs = [];
+    var pending = [];                 /* publishes waiting on a live connection */
+    var subFilter = null, msgCb = null;
+
+    function setStatus(s) {
+      if (s === status || closed) return;
+      status = s;
+      statusCbs.forEach(function (f) { try { f(s); } catch (e) {} });
+    }
+    function recompute() {
+      var anyReady = conns.some(function (c) { return c.ready; });
+      setStatus(anyReady ? 'online' : 'connecting');
+    }
+    function flush() {
+      if (!pending.length) return;
+      var items = pending.slice();
+      pending = [];
+      items.forEach(function (item) {
+        var sent = false;
+        conns.forEach(function (c) {
+          if (!c.ready) return;
+          try { c.sock.publish(item.topic, item.payload, item.retain); sent = true; } catch (e) {}
+        });
+        if (!sent) pending.push(item);
+      });
+    }
+
+    /* matches a single-level MQTT wildcard filter ('mltg2/pub/+') against a
+       concrete topic — same rule the real brokers use for '+'. */
+    function topicMatches(filter, topic) {
+      var fp = filter.split('/'), tp = topic.split('/');
+      if (fp.length !== tp.length) return false;
+      for (var i = 0; i < fp.length; i++) {
+        if (fp[i] !== '+' && fp[i] !== tp[i]) return false;
+      }
+      return true;
+    }
+
+    if (mode === 'bc') {
+      /* Local testing: a live cross-tab broadcast, same as createBus's own
+         'bc' mode — no retained-message replay to a tab that starts
+         listening after the fact, so (as with createBus) open the
+         publishing tab before the subscribing one when testing this way.
+         The real path (any real broker) does carry retained messages. */
+      var bc = new global.BroadcastChannel('mlt-directory-v1');
+      bc.onmessage = function (ev) {
+        var m = ev.data;
+        if (!m || !subFilter || !topicMatches(subFilter, m.topic)) return;
+        if (!msgCb) return;
+        var payload = null;
+        if (m.payload) { try { payload = JSON.parse(m.payload); } catch (e) { payload = null; } }
+        msgCb(m.topic, payload);
+      };
+      setTimeout(function () { setStatus('online'); }, 0);
+      return {
+        subscribe: function (filter, cb) { subFilter = filter; msgCb = cb; },
+        publish: function (topic, obj, retain) {
+          var payload = (obj === null || obj === undefined) ? '' : JSON.stringify(obj);
+          try { bc.postMessage({ topic: topic, payload: payload, retain: !!retain }); } catch (e) {}
+        },
+        onStatus: function (f) { statusCbs.push(f); f(status); },
+        close: function () { try { bc.close(); } catch (e) {} }
+      };
+    }
+
+    function makeConn(url) {
+      var c = { url: url, sock: null, ready: false, trying: true, backoff: 700, timer: null };
+      function connect() {
+        if (closed) return;
+        c.trying = true;
+        c.ready = false;
+        recompute();
+        var cid = 'mltdir' + Math.random().toString(36).slice(2, 12);
+        c.sock = mqtt(url, cid,
+          function () {                                     /* connected */
+            c.ready = true;
+            c.trying = false;
+            c.backoff = 700;
+            recompute();
+            if (subFilter) c.sock.subscribe(subFilter);
+            flush();
+          },
+          function (topic, payload) {                       /* message */
+            if (!msgCb) return;
+            var m = null;
+            if (payload) { try { m = JSON.parse(payload); } catch (e) { m = null; } }
+            msgCb(topic, m);
+          },
+          function () {                                     /* gone */
+            var wasReady = c.ready;
+            c.ready = false;
+            c.trying = false;
+            recompute();
+            if (closed) return;
+            var wait = wasReady ? 400 : c.backoff;
+            c.backoff = Math.min(Math.round(c.backoff * 1.8), 15000);
+            clearTimeout(c.timer);
+            c.timer = setTimeout(connect, wait + Math.random() * 400);
+          });
+      }
+      c.start = connect;
+      return c;
+    }
+    urls.forEach(function (url) { conns.push(makeConn(url)); });
+    conns.forEach(function (c) { c.start(); });
+
+    return {
+      /* filter: an MQTT topic filter, e.g. 'mltg2/pub/+' or an exact topic
+         like 'mltg2/lookup/AB3K'. cb(topic, msgOrNull) fires per message,
+         msgOrNull is null for a cleared (empty) retained message — i.e. "this
+         no longer exists" — which callers use to remove stale entries. */
+      subscribe: function (filter, cb) {
+        subFilter = filter;
+        msgCb = cb;
+        conns.forEach(function (c) { if (c.ready && c.sock) c.sock.subscribe(filter); });
+      },
+      /* obj === null publishes an empty retained payload, i.e. clears it. */
+      publish: function (topic, obj, retain) {
+        var payload = (obj === null || obj === undefined) ? '' : JSON.stringify(obj);
+        var sent = false;
+        conns.forEach(function (c) {
+          if (!c.ready) return;
+          try { c.sock.publish(topic, payload, !!retain); sent = true; } catch (e) {}
+        });
+        if (!sent) pending.push({ topic: topic, payload: payload, retain: !!retain });
+      },
+      onStatus: function (f) { statusCbs.push(f); f(status); },
+      close: function () {
+        closed = true;
+        conns.forEach(function (c) { clearTimeout(c.timer); if (c.sock) c.sock.close(); });
+        conns = [];
+      }
+    };
+  }
+
   global.MLT = global.MLT || {};
   global.MLT.createBus = createBus;
+  global.MLT.createDirectory = createDirectory;
   global.MLT.qs = qs;
   global.MLT.BROKERS = BROKERS;
 })(typeof window !== 'undefined' ? window : globalThis);

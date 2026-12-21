@@ -281,11 +281,11 @@
     </h1>
     <p class="lede">Put the big screen where everyone can see it, get the phones out, and play. No app to install, no account — just a room code.</p>
     <div class="ctas">
-      <button class="big" onclick="scrollToGames()">▶ Pick a game</button>
+      <button class="big" onclick="location.href='/host.html'">🎬 Host</button>
+      <button class="ghost" onclick="location.href='/join.html'">🔑 Join</button>
       <button class="ghost" onclick="shufflePlaylist()">🔀 Shuffle</button>
-      <button class="ghost" onclick="scrollToGames()">I have a code</button>
     </div>
-    <p class="tiny" style="margin-top:10px;color:var(--dimmer)">Shuffle queues up 3 random games back to back on one room code — no re-scanning between them.</p>
+    <p class="tiny" style="margin-top:10px;color:var(--dimmer)">Hosting lets you go private or public and shows your code and QR. Shuffle queues up 3 random games back to back on one room code — no re-scanning between them.</p>
   </section>
 
   <!-- ================= LIVE NOW ================= -->
@@ -312,10 +312,6 @@
       </div>
       <p class="hook">The question every friend group already argues about — now it's official.</p>
       <p>A prompt drops on the big screen — who's most likely to fake their own death, marry into royalty, end up running a cult — and everyone votes at once. The board lights up with who got picked and by how much, and the score climbs from there.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/most-likely-to/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/most-likely-to/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -328,10 +324,6 @@
       </div>
       <p class="hook">Every question gets a little worse than the last. On purpose.</p>
       <p>Two options, one vote each round. Whichever side the room favors less becomes the new baseline, so the dares ratchet up ladder by ladder until someone's stuck picking the lesser evil of something genuinely unhinged.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/would-you-rather/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/would-you-rather/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -344,10 +336,6 @@
       </div>
       <p class="hook">Everyone's a liar tonight. Vote to catch whose lie is whose.</p>
       <p>Before playing, everyone quietly writes one true fact and one convincing lie about themselves. Each round surfaces one player's pair, and the room votes on which is the lie — score for spotting it, or for fooling everyone who got it wrong.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/two-truths/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/two-truths/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -360,10 +348,6 @@
       </div>
       <p class="hook">Pick a side. Then defend it, out loud, while everyone watches to see if you cave.</p>
       <p>A hot take drops and everyone slides from disagree to agree along a line. The two people furthest apart get thirty seconds to argue their case live, then the room votes again to see who actually swayed anybody.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/hill-to-die-on/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/hill-to-die-on/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -376,10 +360,6 @@
       </div>
       <p class="hook">How well do you actually know these people?</p>
       <p>Everyone quietly writes a few true facts about themselves at the start. Each round, one gets read out with no name attached, and the room has to guess who it belongs to — the author scores every time they stump someone.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/hometown-trivia/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/hometown-trivia/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -392,10 +372,6 @@
       </div>
       <p class="hook">Trivia with a wager attached to your ego.</p>
       <p>Standard multiple-choice trivia, except before locking in your answer you also bet ×1, ×2, or ×3 on how sure you are. Nail it and the wager pays off; miss it and it costs you the same amount — swagger is a real risk here.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/confidently-wrong/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/confidently-wrong/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -408,10 +384,6 @@
       </div>
       <p class="hook">No buzzer. No first-right winner. Just vibes and arithmetic.</p>
       <p>A numeric question drops on the big screen — how many bones in a hand, how tall is Everest — and everyone types their own guess. Points scale with how close you land, and the room's average gets revealed too, because the crowd is sometimes smarter than any one guesser.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/group-brain/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/group-brain/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -424,10 +396,6 @@
       </div>
       <p class="hook">Telephone, but everyone's terrible at drawing.</p>
       <p>One phone draws a prompt, the next phone sees only that drawing and has to caption it, the next sees only the caption and draws that — on and on around the whole room. No scoring here; once every chain unravels on the big screen, the room just votes for its favorite.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/doodle-chain/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/doodle-chain/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -440,10 +408,6 @@
       </div>
       <p class="hook">The picture doesn't wait for the end — everyone watches it happen live.</p>
       <p>One player gets a secret word and starts drawing against the clock, and every stroke streams straight to everyone else's phone as it happens. The rest of the room free-types guesses in real time — the faster you're right, the more it's worth, and the artist's score depends on how many people actually read it.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/speed-sketch/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/speed-sketch/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -456,10 +420,6 @@
       </div>
       <p class="hook">Describe it without saying the words you'd normally reach for first.</p>
       <p>One phone gets a secret phrase plus three words it can't use, then races the clock typing clues while the room free-types guesses from what comes through. Slip and use a banned word and the clue gets blocked before anyone even sees it — no do-overs, just try again.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/taboo-chain/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/taboo-chain/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -472,10 +432,6 @@
       </div>
       <p class="hook">A real fact loses its ending. Everyone fakes the missing piece.</p>
       <p>The big screen shows a fill-in-the-blank fact with the answer hidden. Every phone privately writes a fake, and the room votes anonymously for whichever one they believe is real — score for finding the truth, or for every vote your fake fooled.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/fibbers-court/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/fibbers-court/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -488,10 +444,6 @@
       </div>
       <p class="hook">Rank it alone first. Then fight for it in front of everyone.</p>
       <p>Everyone privately sorts the same items into S/A/B/C tiers on their own phone, then the room builds one shared tier list together in real time — grab an item before someone else does. Whatever gets fought over most gets one live argue-and-vote, and you score for how close your private list landed to where the group ends up.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/tier-list-live/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/tier-list-live/'">I have a code</button>
-      </div>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -504,10 +456,6 @@
       </div>
       <p class="hook">Someone in this room is secretly guilty. Grill them.</p>
       <p>One phone gets privately accused of a silly crime — the room only sees a vague version of it. Everyone else writes one interrogation question, then watches the suspect answer them all live on the big screen before the room votes on who they think did it. Correct guesses score, and the suspect scores for every vote they fool.</p>
-      <div class="row tight">
-        <button class="big" style="width:auto;padding-left:30px;padding-right:30px" onclick="location.href='/alibi/present.html'">Play now</button>
-        <button class="ghost" onclick="location.href='/alibi/'">I have a code</button>
-      </div>
     </div>
   </div>
 
