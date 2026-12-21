@@ -654,7 +654,8 @@
     { slug: 'fibbers-court', name: "Fibbers' Court", emoji: '⚖️', mode: 'versus' },
     { slug: 'tier-list-live', name: 'Tier List Live', emoji: '🏆', mode: 'versus' },
     { slug: 'alibi', name: 'Alibi', emoji: '🕵️', mode: 'versus' },
-    { slug: 'breach', name: 'Breach', emoji: '🔓', mode: 'coop' }
+    { slug: 'breach', name: 'Breach', emoji: '🔓', mode: 'coop' },
+    { slug: 'wavelength', name: 'Wavelength Sync', emoji: '📡', mode: 'coop' }
   ];
 
   function gameInfo(slug) {
