@@ -47,6 +47,13 @@
       <div class="kicker" style="margin-top:10px">Room code</div>
       <div class="codetiles" id="codeText"></div>
       <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
     </div>
 
     <div class="card stack">
