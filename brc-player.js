@@ -1,0 +1,364 @@
+(function () {
+  var $ = MLT.$, el = MLT.el, show = MLT.show, avatar = MLT.avatar, A = MLT.audio;
+  var slot = MLT.qs('me');
+  var SAVE = 'brc.me.v1' + (slot ? '.' + slot : '');
+  var WIRE_HEX = { red: '#ff3b3b', blue: '#2d8bff', yellow: '#ffd23f', green: '#3dff9e', white: '#f2f2f2', black: '#2a2a2a' };
+  var PUZZLE_NAMES = { wires: '🧵 Wire Cutters', dials: '🎛️ Symbol Dial', keypad: '🔢 Keypad Riddle' };
+
+  var me = MLT.store(SAVE) || { id: MLT.uid(), name: '', code: '' };
+  var bus = null;
+  var S = null;
+  var lastSeq = -1;
+  var skew = 0;
+  var helloTimer = null;
+  var isPending = false;
+  var leaving = false;
+  var confettied = false;
+
+  var myRole = null;       /* { type, startedAt, data } from the latest targeted 'role' message */
+  var dialPos = null;      /* local dial state while I'm the action-holder on a 'dials' puzzle */
+  var keyEntry = '';       /* local digit entry while I'm the action-holder on a 'keypad' puzzle */
+  var submittedAt = null;  /* startedAt of the instance I already committed an answer for */
+
+  var urlCode = (MLT.qs('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  $('#code').value = urlCode || me.code || '';
+  $('#name').value = me.name || '';
+  if (!me.name && MLT.qs('nm')) $('#name').value = MLT.qs('nm');
+  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) {
+    setTimeout(join, 30);
+  } else {
+    setTimeout(function () {
+      var f = $('#code').value ? $('#name') : $('#code');
+      if (f && document.activeElement !== f) f.focus();
+    }, 50);
+  }
+
+  /* ------------------------------------------------------------------ */
+  function join() {
+    var code = ($('#code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    var name = ($('#name').value || '').trim().slice(0, 18);
+    if (code.length !== 4) { MLT.toast('Enter the 4-character room code'); $('#code').focus(); return; }
+    if (!name) { MLT.toast('Enter your name'); $('#name').focus(); return; }
+
+    me.code = code; me.name = name;
+    MLT.store(SAVE, me);
+
+    A.ready();
+    A.sfx('join');
+    $('#status').classList.remove('hidden');
+    bus = MLT.createBus({ code: code, role: 'player' });
+    MLT.wireStatus(bus, $('#status'));
+    bus.on(onMessage);
+    bus.onStatus(function (s) { if (s === 'online') sayHello(); });
+    MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
+    MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
+
+    show('wait');
+    $('#waitKicker').textContent = 'Lobby';
+    $('#waitHi').textContent = "You're in, " + name + '!';
+    $('#specBox').classList.add('hidden');
+    $('#waitPlayers').classList.remove('hidden');
+    sayHello();
+    clearInterval(helloTimer);
+    var helloAttempts = 0, noticedSlow = false;
+    helloTimer = setInterval(function () {
+      if (S) return;
+      helloAttempts++;
+      sayHello();
+      if (!noticedSlow && helloAttempts >= 3) {
+        noticedSlow = true;
+        MLT.toast('Still trying to reach that room — double-check the code on the big screen');
+      }
+    }, 5000);
+  }
+
+  function sayHello() {
+    if (bus) bus.send({ t: 'hello', from: me.id, name: me.name, emoji: MLT.avatarPref().emoji, color: MLT.avatarPref().color });
+  }
+
+  function roomClosed() {
+    clearInterval(helloTimer);
+    if (bus) { bus.close(); bus = null; }
+    S = null; lastSeq = -1; myRole = null; dialPos = null; keyEntry = ''; submittedAt = null;
+    $('#status').classList.add('hidden');
+    $('#hostBar').classList.add('hidden');
+    $('#hostBtns').dataset.sig = '';
+    document.body.classList.remove('has-host');
+    A.sfx('bye');
+    show('join');
+    MLT.toast('The host opened a new room — ask for the new code');
+  }
+
+  function onMessage(m) {
+    if (m.t === 'closed') { roomClosed(); return; }
+    if (m.t === 'full' && m.to === me.id) {
+      MLT.toast('Room is full (10/10) — try another room');
+      return;
+    }
+    if (m.t === 'pending' && m.to === me.id) {
+      isPending = true;
+      show('wait');
+      $('#waitKicker').textContent = 'Lobby';
+      $('#waitHi').textContent = "You're in, " + me.name + '!';
+      $('#waitMsg').textContent = '✋ Waiting for the host to let you in…';
+      $('#specBox').classList.add('hidden');
+      $('#waitPlayers').classList.remove('hidden');
+      return;
+    }
+    if (m.t === 'declined' && m.to === me.id) {
+      isPending = false;
+      clearInterval(helloTimer);
+      if (bus) { bus.close(); bus = null; }
+      show('join');
+      MLT.toast("The host didn't let you in this time");
+      return;
+    }
+    if (m.t === 'role' && m.to === me.id) {
+      myRole = { type: m.puzzleType, startedAt: m.startedAt, data: m.data, role: m.role };
+      if (myRole.type === 'dials' && m.role === 'action') dialPos = myRole.data.start.slice();
+      keyEntry = '';
+      submittedAt = null;
+      if (S) render();
+      return;
+    }
+    if (m.t === 'strike' && m.to === me.id) {
+      A.sfx('buzz');
+      MLT.toast('✗ Not quite — fresh one coming up');
+      return;
+    }
+    if (m.t === 'solved' && m.to === me.id) {
+      A.sfx('winner');
+      return;
+    }
+    if (m.t !== 'state') return;
+    if (typeof m.seq === 'number' && m.seq <= lastSeq) return;
+    lastSeq = m.seq;
+    if (typeof m.now === 'number') skew = m.now - Date.now();
+    S = m.s;
+    var amIIn = S.players.some(function (p) { return p.id === me.id; });
+    if (isPending && !amIIn) return;
+    isPending = false;
+    if (!leaving && !amIIn) sayHello();
+    render();
+  }
+
+  function playerName(id) {
+    var p = (S.players || []).filter(function (x) { return x.id === id; })[0];
+    return p ? p.name : '—';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* ---- host remote ---- */
+  var cmdN = 0;
+  function cmd(d) {
+    if (!bus) return;
+    cmdN = Math.max(cmdN + 1, Date.now());
+    bus.send({ t: 'cmd', from: me.id, do: d, n: cmdN });
+    A.sfx('blip');
+  }
+  function renderHostBar() {
+    var mine = !!(S && S.host === me.id);
+    $('#hostBar').classList.toggle('hidden', !mine);
+    document.body.classList.toggle('has-host', mine);
+    if (!mine) return;
+    var wrap = $('#hostBtns');
+    var sig = S.phase + '|' + S.players.length;
+    if (wrap.dataset.sig === sig) return;
+    wrap.dataset.sig = sig;
+    wrap.innerHTML = '';
+    function btn(label, action, opts) {
+      opts = opts || {};
+      wrap.appendChild(el('button', {
+        class: opts.primary ? '' : 'ghost mini',
+        disabled: opts.disabled ? 'disabled' : null,
+        text: label,
+        onclick: function () { cmd(action); }
+      }));
+    }
+    if (S.phase === 'lobby') btn('Start mission', 'start', { primary: true, disabled: S.players.length < 2 });
+    else if (S.phase === 'final') btn('Run it back', 'again', { primary: true });
+  }
+
+  /* ------------------------------------------------------------------ */
+  function render() {
+    if (!S) return;
+    renderHostBar();
+    if (S.phase === 'lobby') { renderLobbyWait(); show('wait'); }
+    else if (S.phase === 'mission') {
+      if (S.clueId === me.id) { renderClue(); show('clue'); }
+      else if (S.actionId === me.id) { renderAction(); show('action'); }
+      else { renderSpectator(); show('wait'); }
+    } else if (S.phase === 'final') { renderFinal(); show('final'); }
+  }
+
+  function renderLobbyWait() {
+    var box = $('#waitPlayers');
+    box.classList.remove('hidden');
+    $('#specBox').classList.add('hidden');
+    $('#waitKicker').textContent = 'Lobby';
+    box.innerHTML = '';
+    S.players.forEach(function (p, i) {
+      box.appendChild(el('span', { class: 'chip' }, [
+        avatar(p.name, i, null, p), el('span', { text: p.name + (p.id === me.id ? ' (you)' : '') })
+      ]));
+    });
+    $('#waitMsg').textContent = S.players.length < 2 ? 'Waiting for more players…' : 'Waiting for the host to start…';
+  }
+
+  function strikesHtml(target, strikes) {
+    target.innerHTML = '';
+    for (var i = 0; i < 3; i++) target.appendChild(el('i', { class: i < (strikes || 0) ? 'lit' : '', text: '⬤' }));
+  }
+
+  function renderSpectator() {
+    $('#waitKicker').textContent = 'Watching';
+    $('#waitHi').textContent = 'Mission in progress';
+    $('#waitPlayers').classList.add('hidden');
+    $('#specBox').classList.remove('hidden');
+    $('#specProgress').textContent = 'Puzzle ' + (S.puzzleIndex + 1) + ' / ' + S.puzzleCount;
+    $('#specPuzzleName').textContent = PUZZLE_NAMES[S.type] || S.type;
+    $('#specClue').textContent = playerName(S.clueId);
+    $('#specAction').textContent = playerName(S.actionId);
+    strikesHtml($('#specStrikes'), S.strikes);
+  }
+
+  function haveFreshRole() { return myRole && S && myRole.startedAt === S.startedAt && myRole.type === S.type; }
+
+  function renderClue() {
+    $('#clueProgress').textContent = 'Puzzle ' + (S.puzzleIndex + 1) + ' / ' + S.puzzleCount;
+    strikesHtml($('#clueStrikes'), S.strikes);
+    var body = $('#clueBody');
+    body.innerHTML = '';
+    if (!haveFreshRole()) { body.appendChild(el('p', { class: 'tiny', text: 'Getting your info…' })); return; }
+    if (myRole.type === 'wires') {
+      body.appendChild(el('p', { class: 'brc-rulebig', text: myRole.data.ruleText }));
+      body.appendChild(el('p', { class: 'tiny', text: 'Have them read you the wires in order, then tell them which one to cut.' }));
+    } else if (myRole.type === 'dials') {
+      var row = el('div', { class: 'brc-symbolsbig' });
+      myRole.data.target.forEach(function (idx) { row.appendChild(el('span', { text: myRole.data.symbols[idx] })); });
+      body.appendChild(el('p', { class: 'tiny', style: 'text-align:center', text: 'This is the target — talk their dials into matching it.' }));
+      body.appendChild(row);
+    } else if (myRole.type === 'keypad') {
+      body.appendChild(el('p', { class: 'tiny', style: 'text-align:center', text: 'Read this out, one digit at a time.' }));
+      body.appendChild(el('div', { class: 'brc-codebig', text: myRole.data.code }));
+    }
+  }
+
+  function renderAction() {
+    $('#actionProgress').textContent = 'Puzzle ' + (S.puzzleIndex + 1) + ' / ' + S.puzzleCount;
+    strikesHtml($('#actionStrikes'), S.strikes);
+    var body = $('#actionBody');
+    body.innerHTML = '';
+    if (!haveFreshRole()) { body.appendChild(el('p', { class: 'tiny', text: 'Getting your panel…' })); return; }
+    var already = submittedAt === myRole.startedAt;
+
+    if (myRole.type === 'wires') {
+      var wrap = el('div', { class: 'brc-wirerow' });
+      myRole.data.wires.forEach(function (color, i) {
+        wrap.appendChild(el('button', {
+          class: 'brc-wire', disabled: already ? 'disabled' : null,
+          onclick: function () { commitAnswer(i); },
+          style: already ? 'opacity:.5' : ''
+        }, [
+          el('span', { class: 'idx', text: String(i + 1) }),
+          el('span', { class: 'swatch', style: 'background:' + (WIRE_HEX[color] || '#999') }),
+          el('span', { text: color })
+        ]));
+      });
+      body.appendChild(el('p', { class: 'tiny', text: 'Read these off in order to whoever has the rulebook, then cut the one they say.' }));
+      body.appendChild(wrap);
+
+    } else if (myRole.type === 'dials') {
+      var dwrap = el('div', { class: 'brc-dials' });
+      dialPos.forEach(function (idx, i) {
+        dwrap.appendChild(el('div', { class: 'brc-dial', onclick: function () { spinDial(i); } }, [
+          el('div', { class: 'sym', text: myRole.data.symbols[idx] }),
+          el('div', { class: 'lbl', text: 'Dial ' + (i + 1) }),
+        ]));
+      });
+      body.appendChild(el('p', { class: 'tiny', text: "Tap a dial to cycle it. Describe each one — you can't see the target." }));
+      body.appendChild(dwrap);
+
+    } else if (myRole.type === 'keypad') {
+      body.appendChild(el('p', { class: 'tiny', text: "Listen for the code, digit by digit, and type it in below." }));
+      body.appendChild(el('div', { class: 'brc-entry', text: keyEntry || '····'.slice(0, myRole.data.length) }));
+      var kp = el('div', { class: 'brc-keypad' });
+      for (var d = 1; d <= 9; d++) (function (dig) {
+        kp.appendChild(el('button', { text: String(dig), onclick: function () { pressDigit(dig); } }));
+      })(d);
+      kp.appendChild(el('button', { text: 'Clear', onclick: function () { keyEntry = ''; renderAction(); } }));
+      kp.appendChild(el('button', { text: '0', onclick: function () { pressDigit(0); } }));
+      kp.appendChild(el('button', {
+        text: already ? '…' : 'Enter', disabled: already ? 'disabled' : null,
+        onclick: function () { if (keyEntry.length === myRole.data.length) commitAnswer(keyEntry); else MLT.toast('Enter all ' + myRole.data.length + ' digits'); }
+      }));
+      body.appendChild(kp);
+    }
+  }
+
+  function spinDial(i) {
+    if (!haveFreshRole() || myRole.type !== 'dials') return;
+    dialPos[i] = (dialPos[i] + 1) % myRole.data.symbols.length;
+    A.sfx('tick');
+    renderAction();
+    if (bus) bus.send({ t: 'answer', kind: 'check', from: me.id, startedAt: myRole.startedAt, answer: dialPos.slice() });
+  }
+
+  function pressDigit(d) {
+    if (!haveFreshRole() || myRole.type !== 'keypad') return;
+    if (keyEntry.length >= myRole.data.length) return;
+    keyEntry += String(d);
+    A.sfx('blip');
+    renderAction();
+  }
+
+  function commitAnswer(answer) {
+    if (!haveFreshRole() || !bus) return;
+    submittedAt = myRole.startedAt;
+    A.sfx('lockin');
+    bus.send({ t: 'answer', kind: 'commit', from: me.id, startedAt: myRole.startedAt, answer: answer });
+    renderAction();
+  }
+
+  var RESULT_COPY = {
+    success: { title: 'You escaped!', sub: 'Every puzzle cracked before the clock ran out.' },
+    strikes: { title: 'Compromised', sub: 'Three wrong moves and the vault locked everyone out.' },
+    time: { title: "Time's up", sub: 'The clock beat you to it.' },
+    abandoned: { title: 'Mission abandoned', sub: 'Not enough people left in the room to keep going.' }
+  };
+
+  function renderFinal() {
+    var copy = RESULT_COPY[S.result] || RESULT_COPY.time;
+    $('#finalTitle').textContent = copy.title;
+    $('#finalSub').textContent = copy.sub + ' Solved ' + (S.recap || []).length + ' / ' + S.puzzleCount + ' puzzles · ' + S.strikes + ' strike' + (S.strikes === 1 ? '' : 's') + '.';
+    if (S.result === 'success' && !confettied) { confettied = true; MLT.confetti(['#22e6ff', '#ffd23f', '#b6ff3b']); }
+    if (S.result !== 'success') confettied = false;
+
+    var box = $('#recap');
+    box.innerHTML = '';
+    (S.recap || []).forEach(function (r) {
+      box.appendChild(el('div', { class: 'qitem' }, [
+        el('span', { text: 'Puzzle ' + (r.index + 1) + ' · ' + (PUZZLE_NAMES[r.type] || r.type) }),
+        el('span', { class: 'tiny', text: r.clueName + ' & ' + r.actionName + ' · ' + r.elapsed + 's' })
+      ]));
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
+  A.onChange(function (s) { $('#btnSfx').classList.toggle('off', !s.sfx); });
+  $('#btnJoin').addEventListener('click', join);
+  $('#name').addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
+  $('#code').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#name').focus(); });
+  $('#btnLeave').addEventListener('click', function () {
+    leaving = true;
+    clearInterval(helloTimer);
+    if (bus) bus.send({ t: 'bye', from: me.id });
+    setTimeout(function () { location.href = location.pathname; }, 250);
+  });
+  window.addEventListener('pagehide', function () {
+    if (bus && S && S.phase === 'lobby') bus.send({ t: 'bye', from: me.id });
+  });
+
+  window.__me = me;
+})();
