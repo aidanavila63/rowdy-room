@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rowdy Room — Wavelength Sync</title>
+<meta name="description" content="Rowdy Room: Wavelength Sync — one phone gives a one-line clue toward a secret spot on a spectrum, and the room nudges a shared dial together.">
+<meta name="theme-color" content="#05040e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .wvl-pairrow { display: flex; justify-content: space-between; font-weight: 800; font-size: clamp(15px, 4vw, 19px); margin: 10px 2px 8px; }
+  .wvl-pairrow .l { color: var(--cyan); } .wvl-pairrow .r { color: var(--magenta); }
+  .wvl-track {
+    position: relative; height: 30px; border-radius: 999px; margin: 6px 0 14px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--cyan) 30%, transparent), color-mix(in srgb, var(--magenta) 30%, transparent));
+    border: 1px solid var(--line);
+  }
+  .wvl-dial {
+    position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--ink); border: 3px solid var(--gold); transform: translate(-50%, -50%);
+    box-shadow: 0 0 14px rgba(255,210,63,0.6); transition: left 0.15s ease-out;
+  }
+  .wvl-target {
+    position: absolute; top: -6px; bottom: -6px; width: 4px; background: var(--lime);
+    transform: translateX(-50%); box-shadow: 0 0 12px rgba(182,255,59,0.7);
+  }
+  .wvl-clue { text-align: center; font-size: clamp(16px, 4.4vw, 21px); font-weight: 700; font-style: italic; margin: 8px 0; }
+  .wvl-nudgerow { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 14px 0 6px; }
+  .wvl-nudgerow button {
+    font-family: var(--sans); font-weight: 700; font-size: 14px; padding: 16px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink); flex: 1; max-width: 140px;
+  }
+  .wvl-nudgerow button:active { transform: scale(0.97); }
+  .wvl-nudgerow .mypos { font-family: var(--mono); font-weight: 800; font-size: 22px; min-width: 2.4em; text-align: center; }
+  .wvl-reveal { text-align: center; font-weight: 800; font-size: 18px; margin-top: 8px; }
+  .wvl-scorepill { font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+  .wvl-clueinput { width: 100%; box-sizing: border-box; font-family: var(--sans); font-size: 16px; color: var(--ink);
+    background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin-bottom: 10px; }
+  .wvl-clueinput:focus { outline: none; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// WAVELENGTH SYNC</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= JOIN ================= -->
+  <section id="join" class="screen">
+    <div class="card stack hot">
+      <div class="kicker">Insert coin</div>
+      <h1>Join the room</h1>
+      <p>Grab the 4-character room code off the big screen.</p>
+      <div>
+        <label class="field" for="code">Room code</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="ABCD"
+               style="text-transform:uppercase;letter-spacing:.4em;font-size:28px;font-weight:700;text-align:center;font-family:var(--mono)">
+      </div>
+      <div>
+        <label class="field" for="name">Your name</label>
+        <input type="text" id="name" maxlength="18" autocomplete="off" placeholder="e.g. Aidan">
+      </div>
+      <button class="big" id="btnJoin">Join</button>
+      <p class="tiny">Hosting instead? <a href="present.html">Open the presenter screen</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= WAIT (lobby) ================= -->
+  <section id="wait" class="screen hidden">
+    <div class="card stack hot">
+      <img class="lobby-banner" src="/assets/banners/wavelength.webp" alt="">
+      <div class="kicker">Lobby</div>
+      <h1 id="waitHi">You're in!</h1>
+      <p class="tiny" id="waitMsg">Waiting for the host to start…</p>
+      <div class="players" id="waitPlayers"></div>
+    </div>
+    <div class="card">
+      <button class="ghost" id="btnLeave">Leave game</button>
+    </div>
+  </section>
+
+  <!-- ================= ROUND ================= -->
+  <section id="round" class="screen hidden">
+    <div class="card stack hot">
+      <div class="row between">
+        <span class="qbanner" id="roundProgress">Round 1 / 8</span>
+        <span class="wvl-scorepill" id="scorePill">0 / 0 pts</span>
+      </div>
+      <div class="wvl-pairrow"><span class="l" id="pairLeft">—</span><span class="r" id="pairRight">—</span></div>
+      <div class="wvl-track">
+        <div class="wvl-dial" id="dialFill" style="left:50%"></div>
+        <div class="wvl-target hidden" id="targetMark" style="left:50%"></div>
+      </div>
+
+      <p class="wvl-clue hidden" id="liveClue">—</p>
+      <p class="tiny hidden" id="waitingForClue" style="text-align:center">Waiting for the clue…</p>
+
+      <div class="hidden" id="psychicPanel">
+        <p class="tiny" style="color:var(--gold);font-weight:700;text-align:center">You've got the target — it's marked above. Nobody else can see it.</p>
+        <input type="text" id="clueInput" class="wvl-clueinput" maxlength="80" autocomplete="off" placeholder="One line pointing toward it…">
+        <button class="big" id="btnSendClue">Send clue to the room</button>
+        <p class="tiny" id="psychicWaitMsg" style="text-align:center">Sit tight — the room's nudging the dial now.</p>
+      </div>
+
+      <div class="hidden" id="guesserPanel">
+        <div class="wvl-nudgerow">
+          <button id="btnNudgeDown">← —</button>
+          <span class="mypos" id="myPos">50</span>
+          <button id="btnNudgeUp">— →</button>
+        </div>
+        <p class="tiny" style="text-align:center">Tug the shared dial toward where you think the target is.</p>
+      </div>
+
+      <div class="hidden" id="revealBox" style="text-align:center">
+        <p class="wvl-reveal" id="revealZone">—</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/wavelength-final.webp" alt="">
+      <div class="kicker">Sync report</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center"></p>
+    </div>
+    <div class="card stack">
+      <div class="kicker">Every round</div>
+      <div id="recap"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="hostbar hidden" id="hostBar">
+  <span class="hlbl">Host</span>
+  <div class="row tight grow" id="hostBtns"></div>
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/wavelength-core.js"></script>
+<script src="/wvl-player.js"></script>
+</body>
+</html>
