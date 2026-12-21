@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter · Breach · Rowdy Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔓</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .brc-rolerow { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 10px 0 14px; }
+  .brc-rolecard {
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 16px; text-align: center;
+    background: rgba(255,255,255,0.03); min-width: 140px;
+  }
+  .brc-rolecard .lbl { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dimmer); }
+  .brc-rolecard.clue { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+  .brc-rolecard.action { border-color: color-mix(in srgb, var(--cyan) 45%, var(--line)); }
+  .brc-rolecard .nm { font-weight: 800; font-size: 17px; margin-top: 2px; }
+  .brc-stakes { display: flex; justify-content: center; gap: 22px; margin-bottom: 8px; }
+  .brc-strikes { font-size: 20px; letter-spacing: 4px; }
+  .brc-strikes i { opacity: 0.25; }
+  .brc-strikes i.lit { opacity: 1; }
+  .brc-flavor { text-align: center; font-size: 14px; color: var(--dim); max-width: 52ch; margin: 0 auto 10px; }
+  .brc-puzzlename { text-align: center; font-weight: 800; font-size: clamp(18px, 2.6vw, 24px); margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// BREACH · PRESENTER</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnMusic" title="Background music">♪ Music</button>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= START ================= -->
+  <section id="start" class="screen">
+    <div class="card stack hot" style="text-align:center">
+      <div class="kicker">Presenter</div>
+      <h1>Breach</h1>
+      <p style="max-width:46ch;margin:6px auto 14px">A shared vault, a ticking clock, and nobody can solve a puzzle alone — one phone gets the rulebook, another gets their hands on the panel, and the room has to talk it through before time's up.</p>
+      <button class="big" id="btnCreate">Create new room</button>
+      <button class="ghost hidden" id="btnResume">Resume last room</button>
+      <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby" class="screen">
+    <div class="card codebox stack hot">
+      <img class="lobby-banner" src="/assets/banners/breach.webp" alt="">
+      <div class="kicker">Join at</div>
+      <div class="joinurl" id="joinUrl">—</div>
+      <div class="kicker" style="margin-top:10px">Room code</div>
+      <div class="codetiles" id="codeText"></div>
+      <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <h2>Players <span class="muted" id="pcount">(0)</span></h2>
+        <button class="ghost mini" id="btnSettings">Settings</button>
+      </div>
+      <div class="players" id="lobbyPlayers"></div>
+      <p class="tiny" id="lobbyHint">Waiting for people to join… you need at least 2.</p>
+      <div class="row tight" id="hostPick">
+        <span class="kicker">Host remote</span>
+        <div class="row tight grow" id="hostPickBtns"></div>
+      </div>
+      <p class="tiny" id="hostPickHint"></p>
+      <button class="big" id="btnStart" disabled>Start mission</button>
+    </div>
+
+    <div class="card stack hidden" id="settings">
+      <h3>Mission settings</h3>
+      <div class="row">
+        <div class="grow">
+          <label class="field" for="puzzleCount">Puzzles</label>
+          <select id="puzzleCount">
+            <option value="4">4 — short (~4 min)</option>
+            <option value="6" selected>6 — standard (~6 min)</option>
+            <option value="8">8 — long (~9 min)</option>
+          </select>
+        </div>
+      </div>
+      <p class="tiny">Each puzzle splits the room: one phone gets the rulebook, another gets their hands on the panel, and only talking it out loud solves it. Roles rotate every puzzle so everyone gets both jobs. Three strikes or the clock hitting zero ends the mission for the whole room — there's no individual score, you escape together or not at all.</p>
+    </div>
+  </section>
+
+  <!-- ================= MISSION ================= -->
+  <section id="mission" class="screen hidden">
+    <div class="card stack">
+      <div class="row between">
+        <span class="qbanner" id="missionProgress">Puzzle 1 / 6</span>
+        <div class="count" id="clock">05:00</div>
+      </div>
+      <div class="brc-stakes">
+        <span class="brc-strikes" id="strikesDisplay"></span>
+      </div>
+      <div class="brc-puzzlename" id="puzzleName">—</div>
+      <p class="brc-flavor" id="puzzleFlavor"></p>
+      <div class="brc-rolerow">
+        <div class="brc-rolecard clue">
+          <div class="lbl">🗝️ Has the rulebook</div>
+          <div class="nm" id="clueName">—</div>
+        </div>
+        <div class="brc-rolecard action">
+          <div class="lbl">🛠️ Hands on the panel</div>
+          <div class="nm" id="actionName">—</div>
+        </div>
+      </div>
+      <p class="tiny" style="text-align:center" id="missionHint">Talk it through — only one of them can see the panel, only the other has the rules.</p>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/breach-final.webp" alt="">
+      <div class="kicker" id="finalKicker">Mission report</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center;max-width:46ch;margin:0 auto 10px"></p>
+    </div>
+
+    <div class="card stack">
+      <div class="kicker">How it went</div>
+      <div id="recap"></div>
+    </div>
+
+    <div class="card">
+      <div class="row tight">
+        <button id="btnAgain">Run it back</button>
+        <button class="ghost" id="btnHome">New room</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/breach-puzzles.js"></script>
+<script src="/brc-presenter.js"></script>
+</body>
+</html>
