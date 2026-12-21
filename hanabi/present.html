@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter · Hanabi Night · Rowdy Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎆</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .hnb-stackrow { display: flex; justify-content: center; gap: 14px; margin: 10px 0 14px; }
+  .hnb-stackcol { text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 52px; background: rgba(255,255,255,0.03); }
+  .hnb-dot { font-size: 20px; }
+  .hnb-stacknum { font-family: var(--mono); font-weight: 800; font-size: 20px; margin-top: 2px; }
+  .hnb-stakes { display: flex; justify-content: center; gap: 22px; margin-bottom: 8px; flex-wrap: wrap; }
+  .hnb-strikes { font-size: 20px; letter-spacing: 4px; }
+  .hnb-strikes i { opacity: 0.25; font-style: normal; }
+  .hnb-strikes i.lit { opacity: 1; color: var(--magenta); }
+  .hnb-turnname { text-align: center; font-weight: 800; font-size: clamp(18px, 2.8vw, 23px); margin: 2px 0 6px; }
+  .hnb-lastaction { text-align: center; font-size: 13.5px; color: var(--dim); min-height: 1.4em; margin-bottom: 8px; }
+  .hnb-finalturns { text-align: center; font-size: 12.5px; color: var(--gold); margin-bottom: 6px; }
+  .hnb-playerrow { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px; }
+  .hnb-card { display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 40px; height: 52px; border: 2px solid var(--line); border-radius: 7px; background: rgba(255,255,255,0.03);
+    font-family: var(--mono); gap: 2px; }
+  .hnb-card.empty { opacity: 0.25; border-style: dashed; }
+  .hnb-cardmini { display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 34px; height: 44px; border: 2px solid var(--line); border-radius: 6px; background: rgba(255,255,255,0.03);
+    font-family: var(--mono); font-size: 13px; gap: 1px; }
+  .hnb-cardmini.empty { opacity: 0.2; border-style: dashed; }
+  .row.tight.wrap { flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// HANABI NIGHT · PRESENTER</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnMusic" title="Background music">♪ Music</button>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= START ================= -->
+  <section id="start" class="screen">
+    <div class="card stack hot" style="text-align:center">
+      <div class="kicker">Presenter</div>
+      <h1>Hanabi Night</h1>
+      <p style="max-width:48ch;margin:6px auto 14px">Everyone can see everyone else's hand — except their own. Give each other careful hints, play your cards blind, and build five perfect fireworks shows together before the hint tokens or the deck run out.</p>
+      <button class="big" id="btnCreate">Create new room</button>
+      <button class="ghost hidden" id="btnResume">Resume last room</button>
+      <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby" class="screen">
+    <div class="card codebox stack hot">
+      <img class="lobby-banner" src="/assets/banners/hanabi.webp" alt="">
+      <div class="kicker">Join at</div>
+      <div class="joinurl" id="joinUrl">—</div>
+      <div class="kicker" style="margin-top:10px">Room code</div>
+      <div class="codetiles" id="codeText"></div>
+      <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <h2>Players <span class="muted" id="pcount">(0)</span></h2>
+      </div>
+      <div class="players" id="lobbyPlayers"></div>
+      <p class="tiny" id="lobbyHint">Waiting for people to join… you need 2 to 6.</p>
+      <div class="row tight" id="hostPick">
+        <span class="kicker">Host remote</span>
+        <div class="row tight grow" id="hostPickBtns"></div>
+      </div>
+      <p class="tiny" id="hostPickHint"></p>
+      <button class="big" id="btnStart" disabled>Start game</button>
+    </div>
+
+    <div class="card stack">
+      <h3>How it works</h3>
+      <p class="tiny">Everyone's own hand is hidden from them, face-up to everyone else. Spend hint tokens to tell someone about their own cards (by color or by number), play a card blind to try to build a color's firework up by one, or discard a card for a hint token back. Three wrong plays and the show's over — build all five colors up to 5 for a perfect score.</p>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" class="screen hidden">
+    <div class="card stack">
+      <div class="hnb-stackrow" id="stackRow"></div>
+      <div class="hnb-stakes">
+        <span class="tiny">💡 Hints: <b id="hintTokens">8 / 8</b></span>
+        <span class="tiny hnb-strikes" id="strikesDisplay"></span>
+        <span class="tiny">🂠 Deck: <b id="deckCount">0</b></span>
+      </div>
+      <div class="hnb-turnname">🎆 <span id="turnName">—</span>'s turn</div>
+      <div class="hnb-lastaction" id="lastAction"></div>
+      <div class="hnb-finalturns hidden" id="finalTurnsNote"></div>
+    </div>
+    <div class="card stack">
+      <div class="kicker">The table</div>
+      <div class="players" id="tablePlayers"></div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/hanabi-final.webp" alt="">
+      <div class="kicker">Show's over</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center;max-width:46ch;margin:0 auto 10px"></p>
+      <div class="hnb-stackrow" id="finalStacks"></div>
+    </div>
+
+    <div class="card">
+      <div class="row tight">
+        <button id="btnAgain">Run it back</button>
+        <button class="ghost" id="btnHome">New room</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/hanabi-core.js"></script>
+<script src="/hnb-presenter.js"></script>
+</body>
+</html>
