@@ -21,7 +21,17 @@
   $('#code').value = urlCode || me.code || '';
   $('#name').value = me.name || '';
   if (!me.name && MLT.qs('nm')) $('#name').value = MLT.qs('nm');
-  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) setTimeout(join, 30);
+  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) {
+    setTimeout(join, 30);
+  } else {
+    /* Smooth the join flow: put the cursor straight into whichever field still
+       needs the player's attention — a QR scan (code prefilled) jumps right to
+       naming yourself, a cold visit (nothing prefilled) jumps right to the code. */
+    setTimeout(function () {
+      var f = $('#code').value ? $('#name') : $('#code');
+      if (f && document.activeElement !== f) f.focus();
+    }, 50);
+  }
 
   document.documentElement.style.setProperty('--accent', ACCENT);
 
@@ -33,6 +43,7 @@
   var strokes = [];
   var curStroke = null;
   var curColor = MLT.SS_SWATCHES[0];
+  var curWidth = MLT.SS_DEFAULT_STROKE_W;
   var drawing = false;
   var dirty = false;
 
@@ -51,7 +62,7 @@
     strokes.forEach(function (s) {
       if (s.p.length < 4) return;
       ctx2d.strokeStyle = s.c;
-      ctx2d.lineWidth = 4.2 * Math.min(sx, sy);
+      ctx2d.lineWidth = (isFinite(s.w) ? s.w : MLT.SS_DEFAULT_STROKE_W) * Math.min(sx, sy);
       ctx2d.lineCap = 'round';
       ctx2d.lineJoin = 'round';
       ctx2d.beginPath();
@@ -64,18 +75,36 @@
   function sizeCanvas() {
     var rect = canvas.getBoundingClientRect();
     var dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    var w = Math.max(1, Math.round(rect.width * dpr));
+    var h = Math.max(1, Math.round(rect.height * dpr));
+    /* Setting canvas.width/height always clears the bitmap, even when
+       reassigned to the SAME value — so without this guard, a resize event
+       that doesn't actually change the element's size (common on mobile:
+       the address bar showing/hiding while scrolling, a keyboard animating
+       in/out elsewhere on the page) still wipes and redraws the canvas for
+       no visual reason, which reads as the drawing flickering/jumping. */
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
     redrawCanvas();
   }
-  window.addEventListener('resize', sizeCanvas);
+  var sizeCanvasTimer = null;
+  function scheduleSizeCanvas() {
+    /* Debounced: a real orientation change or keyboard transition fires many
+       resize events in quick succession while the viewport animates — wait
+       for it to settle instead of clearing/redrawing on every intermediate
+       frame. */
+    clearTimeout(sizeCanvasTimer);
+    sizeCanvasTimer = setTimeout(sizeCanvas, 120);
+  }
+  window.addEventListener('resize', scheduleSizeCanvas);
 
   function startStroke(evt) {
     if (strokes.length >= 60) { MLT.toast('That’s enough strokes — try Clear.'); return; }
     evt.preventDefault();
     drawing = true;
     var pt = canvasPoint(evt);
-    curStroke = { c: curColor, p: [pt[0], pt[1]] };
+    curStroke = { c: curColor, p: [pt[0], pt[1]], w: curWidth };
     strokes.push(curStroke);
   }
   function moveStroke(evt) {
@@ -115,13 +144,39 @@
     });
     swatchBox.appendChild(b);
   });
+
+  /* Stroke-width control — reuses the same circular .ss-swatch button
+     markup/CSS as the color swatches (just labeled S/M/L instead of
+     colored) for visual consistency, in its own .ss-swatches row right
+     after the color row. */
+  var widthBox = el('div', { class: 'ss-swatches', id: 'ssWidths' });
+  var defaultWidthIdx = 0;
+  MLT.SS_WIDTHS.forEach(function (ws, i) {
+    if (ws.w === curWidth) defaultWidthIdx = i;
+    var b = el('button', {
+      class: 'ss-swatch' + (ws.w === curWidth ? ' on' : ''),
+      style: 'background:var(--panel-2,#2a2740);color:var(--ink,#fff);font:700 13px/1 inherit',
+      title: ws.id,
+      text: ws.label,
+      onclick: function () {
+        curWidth = ws.w;
+        MLT.$$('.ss-swatch', widthBox).forEach(function (n) { n.classList.remove('on'); });
+        b.classList.add('on');
+      }
+    });
+    widthBox.appendChild(b);
+  });
+  swatchBox.insertAdjacentElement('afterend', widthBox);
+
   $('#btnUndo').addEventListener('click', function () { strokes.pop(); redrawCanvas(); dirty = true; sendStrokes(); });
   $('#btnClear').addEventListener('click', function () { strokes = []; redrawCanvas(); dirty = true; sendStrokes(); });
 
   function resetCanvas() {
     strokes = []; curStroke = null; drawing = false;
     curColor = MLT.SS_SWATCHES[0];
+    curWidth = MLT.SS_DEFAULT_STROKE_W;
     MLT.$$('.ss-swatch', swatchBox).forEach(function (n, i) { n.classList.toggle('on', i === 0); });
+    MLT.$$('.ss-swatch', widthBox).forEach(function (n, i) { n.classList.toggle('on', i === defaultWidthIdx); });
     redrawCanvas();
   }
 
@@ -149,6 +204,8 @@
     A.sfx('join');
     $('#status').classList.remove('hidden');
     bus = MLT.createBus({ code: code, role: 'player' });
+    MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
+    MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
@@ -157,7 +214,16 @@
     $('#waitHi').textContent = "You're in, " + name + '!';
     sayHello();
     clearInterval(helloTimer);
-    helloTimer = setInterval(function () { if (!S) sayHello(); }, 5000);
+    var helloAttempts = 0, noticedSlow = false;
+    helloTimer = setInterval(function () {
+      if (S) return;
+      helloAttempts++;
+      sayHello();
+      if (!noticedSlow && helloAttempts >= 3) {
+        noticedSlow = true;
+        MLT.toast('Still trying to reach that room — double-check the code on the big screen');
+      }
+    }, 5000);
   }
 
   function sayHello() {
@@ -185,6 +251,15 @@
     if (MLT.handleAdvance(m, me.name)) return;
     if (MLT.handleLobbyPoll(m, function (v) { if (bus) bus.send(v); })) return;
     if (m.t === 'closed') { roomClosed(); return; }
+    if (m.t === 'roomfull') {
+      if (m.to === me.id) {
+        clearInterval(helloTimer);
+        if (bus) { bus.close(); bus = null; }
+        MLT.toast('Room is full (10/10) — try another room');
+        show('join');
+      }
+      return;
+    }
     if (m.t === 'secret') {
       if (m.to === me.id) { mySecretWord = m.word; mySecretRound = m.round; render(); }
       return;

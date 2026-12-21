@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Presenter · Speed Sketch · Rowdy Room</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <style>
   .ss-canvasview {
@@ -39,6 +42,11 @@
       <button class="big" id="btnCreate">Create new room</button>
       <button class="ghost hidden" id="btnResume">Resume last room</button>
       <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
     </div>
   </section>
 

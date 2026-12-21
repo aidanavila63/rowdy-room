@@ -113,6 +113,8 @@
   var CANVAS_W = 300, CANVAS_H = 180;
   var MAX_STROKES = 40, MAX_PTS_PER_STROKE = 120; /* points, i.e. 2x this many numbers */
   var HEX_RE = /^#[0-9a-fA-F]{3,6}$/;
+  var DEFAULT_STROKE_W = 4.2;
+  var MIN_STROKE_W = 1.5, MAX_STROKE_W = 10;
 
   /* Defensively re-clamp whatever a client sent before it's ever stored
      or rebroadcast — never trust the bus. Drops malformed strokes and
@@ -124,6 +126,11 @@
       var s = strokes[i];
       if (!s || !Array.isArray(s.p)) continue;
       var col = (typeof s.c === 'string' && HEX_RE.test(s.c)) ? s.c : '#f2f6ff';
+      /* w (stroke width) is optional — absent/invalid falls back to the
+         old hardcoded width, so any already-stored or in-flight stroke from
+         before this field existed still renders exactly as it used to. */
+      var wNum = Number(s.w);
+      var w = isFinite(wNum) ? Math.max(MIN_STROKE_W, Math.min(MAX_STROKE_W, wNum)) : DEFAULT_STROKE_W;
       var pts = [];
       var bad = false;
       var lim = Math.min(s.p.length, MAX_PTS_PER_STROKE * 2);
@@ -133,7 +140,7 @@
         var max = (j % 2 === 0) ? CANVAS_W : CANVAS_H;
         pts.push(Math.max(0, Math.min(max, Math.round(n * 10) / 10)));
       }
-      if (!bad && pts.length >= 4) out.push({ c: col, p: pts });
+      if (!bad && pts.length >= 4) out.push({ c: col, p: pts, w: w });
     }
     return out;
   }
@@ -153,7 +160,8 @@
       for (var i = 0; i + 1 < pts.length; i += 2) bits.push(pts[i] + ',' + pts[i + 1]);
       if (bits.length < 2) return '';
       return '<polyline points="' + bits.join(' ') + '" stroke="' + s.c +
-        '" fill="none" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>';
+        '" fill="none" stroke-width="' + (isFinite(s.w) ? s.w : DEFAULT_STROKE_W) +
+        '" stroke-linecap="round" stroke-linejoin="round"/>';
     }).join('');
     return '<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg" ' +
       'style="width:100%;height:100%;display:block" preserveAspectRatio="xMidYMid meet">' + body + '</svg>';
@@ -162,6 +170,13 @@
   /* Canvas background is white, so the default pen color needs to be dark
      enough to actually show up — no near-white swatches up front. */
   var SWATCHES = ['#181622', '#ff2d95', '#0a8fb0', '#e0a800', '#1f9d5c', '#7c4fd6'];
+  /* Thin / Medium / Thick stroke-width presets, in canvas px (same scale as
+     the old hardcoded 4.2 "medium" width, preserved here as the default). */
+  var WIDTHS = [
+    { id: 'thin', label: 'S', w: 2.4 },
+    { id: 'medium', label: 'M', w: DEFAULT_STROKE_W },
+    { id: 'thick', label: 'L', w: 7.5 }
+  ];
 
   global.MLT = global.MLT || {};
   global.MLT.DC_PACKS = PACKS;
@@ -169,6 +184,8 @@
   global.MLT.DC_CANVAS_W = CANVAS_W;
   global.MLT.DC_CANVAS_H = CANVAS_H;
   global.MLT.DC_SWATCHES = SWATCHES;
+  global.MLT.DC_WIDTHS = WIDTHS;
+  global.MLT.DC_DEFAULT_STROKE_W = DEFAULT_STROKE_W;
   global.MLT.dcSanitizeStrokes = sanitizeStrokes;
   global.MLT.dcSanitizeCaption = sanitizeCaption;
   global.MLT.dcStrokesToSVG = strokesToSVG;

@@ -1,4 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap');
+/* Permanent Marker + Bungee are loaded from each page's own <head> via a
+   non-blocking <link rel="stylesheet">, not an @import here — @import
+   serializes the fetch (styles.css must finish parsing before the browser
+   even discovers the font stylesheet request), which delayed first paint
+   on every page in the app. See each HTML file's <head>. */
 
 /* ============================================================
    MOST LIKELY TO — neon arcade
@@ -343,7 +347,11 @@ button.danger { color: var(--magenta); border-color: rgba(255, 45, 149, 0.4); ba
 .codechar:nth-child(4) { animation-delay: 0.18s; }
 .codechar:nth-child(5) { animation-delay: 0.24s; }
 .codechar:nth-child(6) { animation-delay: 0.3s; }
-#qr { display: flex; justify-content: center; }
+/* min-height reserves the QR code's footprint (164px image + 8px padding
+   each side) before the qrcodejs library even finishes loading from the
+   CDN — without it, the whole lobby card's content (Start button included)
+   pops upward the instant the QR image appears, a textbook layout shift. */
+#qr { display: flex; justify-content: center; min-height: 180px; }
 #qr img, #qr canvas {
   border-radius: 6px; background: #fff; padding: 8px;
   box-shadow: 0 0 26px rgba(34, 230, 255, 0.28);
@@ -479,6 +487,14 @@ button.danger { color: var(--magenta); border-color: rgba(255, 45, 149, 0.4); ba
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-shadow: 0 0 20px rgba(34, 230, 255, 0.6);
+  /* every countdown crosses a 2-digit -> 1-digit boundary (60s down to 9s,
+     8s, ...); tabular-nums keeps each digit the same width, but without a
+     reserved minimum the timer's own box still shrinks at that boundary and
+     visibly hops in its row. Reserving 2 characters' width plus centering
+     keeps it from moving as the digit count changes. */
+  min-width: 2ch;
+  text-align: center;
+  display: inline-block;
 }
 .count.urgent { color: var(--magenta); text-shadow: 0 0 26px rgba(255, 45, 149, 0.9); animation: pulse 0.45s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }

@@ -290,6 +290,61 @@
     flashBurst(colors[0]);
   }
 
+  /* ------------------------------------------------------------------ */
+  /* shared final-standings podium — every game's own renderFinal() used  */
+  /* to hand-build this (3 plinths, columns growing in, a leaderboard      */
+  /* below 3rd place), each with its own subtly-copy-pasted bug: the       */
+  /* reveal order grew 2nd → 1st → 3rd (so the winner appeared FIRST, not  */
+  /* last — backwards for suspense), and confetti/the win sound fired the  */
+  /* instant renderFinal() ran, before any column had even started         */
+  /* growing — so the big payoff landed before the reveal it was supposed  */
+  /* to punctuate. Centralized once, fixed once: reveal weakest → */
+  /* strongest, and hand the caller a callback that fires exactly when the */
+  /* #1 column finishes, so confetti/crown/screenshake can land ON the     */
+  /* winner's reveal instead of a beat before it.                          */
+  /* players: already sorted descending by score, each a plain object with */
+  /* at least {name}; pass opts.score(p) for the score line and            */
+  /* opts.colorIdx(p, rank) to resolve a color the same way each game      */
+  /* already indexes into its own player list (falls back to rank). */
+  function renderPodium(node, players, opts) {
+    opts = opts || {};
+    node.innerHTML = '';
+    var top = (players || []).slice(0, 3);
+    if (!top.length) return;
+    var heights = [168, 122, 92];
+    var cols = [null, null, null];
+    [1, 0, 2].forEach(function (rank) {
+      var p = top[rank];
+      var slot = el('div', { class: 'plinth' });
+      if (!p) { node.appendChild(slot); return; }
+      var idx = opts.colorIdx ? opts.colorIdx(p, rank) : rank;
+      var c = p.color || colorFor(idx);
+      slot.appendChild(el('div', { class: 'head' }, [
+        avatar(p.name, idx, null, p),
+        el('div', { class: 'nm', text: p.name }),
+        el('div', { class: 'sc', text: opts.score ? opts.score(p) : '' })
+      ]));
+      var col2 = el('div', { class: 'col', style: 'color:' + c }, [el('div', { class: 'rk', text: String(rank + 1) })]);
+      slot.appendChild(col2);
+      node.appendChild(slot);
+      cols[rank] = col2;
+    });
+    var order = [2, 1, 0]; /* 3rd, then 2nd, then 1st — suspense builds up to the winner */
+    order.forEach(function (rank, i) {
+      var col = cols[rank];
+      if (!col) return;
+      setTimeout(function () {
+        col.style.height = heights[rank] + 'px';
+        if (rank === 0 && opts.onWinnerRevealed) {
+          var done = false;
+          function finish() { if (done) return; done = true; opts.onWinnerRevealed(); }
+          col.addEventListener('transitionend', finish, { once: true });
+          setTimeout(finish, 1000); /* fallback if transitionend never fires */
+        }
+      }, 140 + i * 220);
+    });
+  }
+
   /* Screen switching. Guarded against redundant calls: render() functions
      across every game call show() on every incoming bus message (often
      several times a second), not just on real phase changes — without this
@@ -351,6 +406,184 @@
 
   function uid() {
     return 'p' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* shared state broadcaster — every presenter's `broadcast(now)` used to */
+  /* be hand-copied into each game file. The debounced path had a real bug */
+  /* (found and fixed in Speed Sketch first): `clearTimeout(pubTimer);     */
+  /* pubTimer = setTimeout(...)` ran on EVERY call, so a burst of updates  */
+  /* arriving faster than the debounce window kept pushing the actual send */
+  /* further out and could starve it indefinitely. Centralizing it here    */
+  /* means every game gets the fix, and a new game can't reintroduce the   */
+  /* bug by copy-pasting the old broken version.                           */
+  /* opts: { debounceMs (default 500), publish: fn() — does that game's    */
+  /* actual seq++/save()/bus.sendState() work }                            */
+  /* Returns a broadcast(now) function with the exact same call signature  */
+  /* every presenter already uses. */
+  function createBroadcaster(opts) {
+    opts = opts || {};
+    var debounceMs = opts.debounceMs || 500;
+    var publish = opts.publish || function () {};
+    var lastPub = 0, pubTimer = null;
+    function fire() {
+      pubTimer = null;
+      lastPub = Date.now();
+      publish();
+    }
+    return function broadcast(now) {
+      if (now) {
+        clearTimeout(pubTimer);
+        pubTimer = null;
+        fire();
+        return;
+      }
+      /* A send is already scheduled — let IT own the timer instead of
+         pushing it back out. This is the actual fix: without this guard,
+         repeated broadcast(false) calls (e.g. once per live stroke update
+         while someone draws) can reset the wait forever. */
+      if (pubTimer) return;
+      var wait = Math.max(0, debounceMs - (Date.now() - lastPub));
+      pubTimer = setTimeout(fire, wait);
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* player presence / "is anyone still there" — a lightweight timestamp  */
+  /* per player id, touched on every inbound message that carries one.    */
+  /* Lets a quorum check ("has everyone voted/answered") exclude a phone   */
+  /* that's gone quiet instead of hanging the whole room forever waiting   */
+  /* on someone who's AFK or lost their phone, without actually removing   */
+  /* them (their score/history stays intact — they just stop blocking      */
+  /* advancement). Call touchPresence from the top of every onBusMessage,  */
+  /* unconditionally, for every message carrying m.from. */
+  function touchPresence(G, id) {
+    if (!id) return;
+    if (!G.lastSeenAt) G.lastSeenAt = {};
+    G.lastSeenAt[id] = Date.now();
+  }
+  function isPlayerActive(G, id, staleMs) {
+    var seen = G.lastSeenAt && G.lastSeenAt[id];
+    if (!seen) return true; /* never recorded yet (just joined) — give the benefit of the doubt */
+    return (Date.now() - seen) <= (staleMs || 40000);
+  }
+  /* The denominator a quorum check should actually use: every player minus
+     whoever's gone stale. Never drops below 1 so a quorum check can't
+     divide-by-zero or auto-complete against an empty room. */
+  function activePlayers(G, players, staleMs) {
+    var active = (players || []).filter(function (p) { return isPlayerActive(G, p.id, staleMs); });
+    return active.length ? active : (players || []);
+  }
+  /* Player side: sends a tiny, cheap keepalive while sitting on a screen
+     that otherwise wouldn't naturally talk to the host for a while (e.g.
+     watching someone else draw, waiting out a long countdown). Nothing
+     needs to handle 't':'ping' specially — presence is touched generically
+     from m.from before any game's message-type branching runs. */
+  function startHeartbeat(bus, getId, intervalMs) {
+    return setInterval(function () {
+      try { var id = getId(); if (id) bus.send({ t: 'ping', from: id }); } catch (e) {}
+    }, intervalMs || 15000);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* host-liveness watcher (player side) — if the host's tab dies without */
+  /* sending the usual {t:'closed'} (crash, sleep, force-quit), a player   */
+  /* is otherwise left staring at a frozen last-known screen with a green  */
+  /* "Connected" pill and no signal the game is over. Call once right      */
+  /* after the bus is created; feed it the current phase via getPhase() —  */
+  /* only warns during an active round, never in the lobby (nothing to go  */
+  /* stale) or on the final screen (the game's already over anyway). */
+  function watchHostLiveness(bus, opts) {
+    opts = opts || {};
+    var timeoutMs = opts.timeoutMs || 25000;
+    var lastSeen = Date.now(), warned = false, iv = null;
+    bus.on(function (m) {
+      if (m && (m.t === 'state' || m.t === 'closed')) { lastSeen = Date.now(); warned = false; }
+    });
+    iv = setInterval(function () {
+      var phase = opts.getPhase ? opts.getPhase() : null;
+      if (!phase || phase === 'lobby' || phase === 'final') return;
+      if (!warned && Date.now() - lastSeen > timeoutMs) {
+        warned = true;
+        if (opts.onStale) opts.onStale();
+        else toast('Host seems to have disappeared — check the big screen');
+      }
+    }, 4000);
+    return function stop() { clearInterval(iv); };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tester mode — lets the host run a room solo by filling the empty seats */
+  /* with bot "players" that live entirely inside the presenter's own tab:  */
+  /* no second browser, no real bus traffic for them, just synthetic        */
+  /* messages fed straight into the presenter's existing onBusMessage(), so */
+  /* every bot action runs through the exact same scoring/validation code a */
+  /* real player's message would. Activated from the presenter's start      */
+  /* screen by typing a special code (not a real room code) instead of      */
+  /* hitting "Create new room" normally — see parseTesterCode. */
+  var TESTER_CODE = 'ROWDYTEST';
+  var BOT_NAMES = ['Birdie', 'Max', 'Nova', 'Quinn', 'Sage', 'Remy', 'Finn', 'Juno'];
+
+  /* Returns a bot count (1-8, default 3) if `raw` is the tester code
+     (optionally followed by a digit, e.g. "ROWDYTEST5"), else null. */
+  function parseTesterCode(raw) {
+    var code = (raw || '').trim().toUpperCase();
+    var m = code.match(new RegExp('^' + TESTER_CODE + '([1-8])?$'));
+    if (!m) return null;
+    return m[1] ? parseInt(m[1], 10) : 3;
+  }
+
+  function makeBotPlayer(i) {
+    return {
+      id: 'bot_' + i + '_' + Math.random().toString(36).slice(2, 7),
+      name: 'Bot ' + BOT_NAMES[i % BOT_NAMES.length],
+      isBot: true,
+      emoji: '🤖',
+      color: colorFor(i + 1)
+    };
+  }
+
+  /* Pushes `count` bot players directly into G.players (same shape a real
+     'hello' handler would produce) and marks the room as tester mode. Call
+     right after a fresh newRoom(). Returns the array of bots created. */
+  function enterTesterMode(G, count) {
+    G.testerMode = true;
+    if (!G.lastSeenAt) G.lastSeenAt = {};
+    count = Math.max(1, Math.min(8, count || 3));
+    var bots = [];
+    for (var i = 0; i < count; i++) {
+      var bot = makeBotPlayer(i);
+      G.players.push(bot);
+      G.lastSeenAt[bot.id] = Date.now();
+      bots.push(bot);
+    }
+    return bots;
+  }
+
+  /* Ticks `actFn` on an interval while G.testerMode is on, and keeps every
+     bot's presence fresh so the AFK/activePlayers quorum logic never
+     excludes them for going quiet between ticks. actFn is each game's own
+     function that inspects G.phase and feeds synthetic messages into that
+     game's onBusMessage for whichever bots haven't acted yet. A bot-logic
+     bug is swallowed (logged, not thrown) so it can never take down a real
+     game the host is trying to test. */
+  function startBotLoop(G, actFn, intervalMs) {
+    return setInterval(function () {
+      if (!G || !G.testerMode) return;
+      (G.players || []).forEach(function (p) { if (p.isBot) touchPresence(G, p.id); });
+      try { actFn(); } catch (e) { console.warn('[tester bots] action failed:', e); }
+    }, intervalMs || 1100);
+  }
+
+  /* Small "TESTER MODE" tag dropped into the header so a bot-filled room
+     never gets mistaken for a real one. Safe to call more than once. */
+  function markTesterBadge(container) {
+    if (!container || container.querySelector('.tester-badge')) return;
+    var badge = document.createElement('span');
+    badge.className = 'tag tester-badge';
+    badge.textContent = '🤖 TESTER MODE';
+    badge.style.cssText = 'border-color:var(--gold);color:var(--gold);margin-left:8px;flex:none';
+    container.appendChild(badge);
   }
 
   function store(key, val) {
@@ -740,25 +973,15 @@
         return box;
       }
       var podium = el('div', { class: 'podium' });
-      var top = rows.slice(0, 3);
-      var heights = [168, 122, 92];
-      [1, 0, 2].forEach(function (rank) {
-        var p = top[rank];
-        var slot = el('div', { class: 'plinth' });
-        if (!p) { podium.appendChild(slot); return; }
-        var hi = hashIdx(p.name);
-        var c = (p.color) || colorFor(hi);
-        slot.appendChild(el('div', { class: 'head' }, [
-          avatar(p.name, hi, null, p),
-          el('div', { class: 'nm', text: p.name }),
-          el('div', { class: 'sc', text: p.total + ' pts' })
-        ]));
-        var col2 = el('div', { class: 'col', style: 'color:' + c }, [el('div', { class: 'rk', text: String(rank + 1) })]);
-        slot.appendChild(col2);
-        podium.appendChild(slot);
-        setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 150 + rank * 160);
-      });
       box.appendChild(podium);
+      renderPodium(podium, rows, {
+        score: function (p) { return p.total + ' pts'; },
+        colorIdx: function (p) { return hashIdx(p.name); },
+        onWinnerRevealed: function () {
+          confetti();
+          if (global.MLT && global.MLT.audio) global.MLT.audio.sfx('crown');
+        }
+      });
       if (rows.length > 3) {
         var lb = el('div', { class: 'lb' });
         rows.slice(3).forEach(function (p, i) {
@@ -794,10 +1017,9 @@
       nextBtn.textContent = idx === slides.length - 1 ? 'Done ✓' : 'Next ›';
 
       if (global.MLT && global.MLT.audio) global.MLT.audio.sfx(idx === 0 ? 'start' : 'whoosh');
-      if (s.kind === 'standings' && (data.rows || []).length) {
-        confetti();
-        if (global.MLT && global.MLT.audio) global.MLT.audio.sfx('crown');
-      }
+      /* confetti + crown now fire from renderPodium's onWinnerRevealed,
+         timed to land when the #1 column actually finishes growing instead
+         of a beat before the reveal even starts. */
 
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
@@ -888,7 +1110,12 @@
     handleLobbyPoll: handleLobbyPoll, renderNightRecap: renderNightRecap,
     avatarPref: avatarPref, setAvatarPref: setAvatarPref, mountAvatarPicker: mountAvatarPicker,
     PALETTES: PALETTES, paletteInfo: paletteInfo, themePref: themePref,
-    applyTheme: applyTheme, setThemePref: setThemePref, mountThemeToggle: mountThemeToggle
+    applyTheme: applyTheme, setThemePref: setThemePref, mountThemeToggle: mountThemeToggle,
+    createBroadcaster: createBroadcaster, renderPodium: renderPodium,
+    touchPresence: touchPresence, isPlayerActive: isPlayerActive, activePlayers: activePlayers,
+    startHeartbeat: startHeartbeat, watchHostLiveness: watchHostLiveness,
+    TESTER_CODE: TESTER_CODE, parseTesterCode: parseTesterCode, makeBotPlayer: makeBotPlayer,
+    enterTesterMode: enterTesterMode, startBotLoop: startBotLoop, markTesterBadge: markTesterBadge
   });
 
   /* Self-mounting: ui.js loads at the end of <body> on every page (host,

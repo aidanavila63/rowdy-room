@@ -16,9 +16,11 @@
       usedPrompts: [], item: null,
       fakes: {}, choices: [], votes: {},
       players: [], endsAt: null,
-      history: [], host: null, lastCmd: 0, lastActivity: Date.now()
+      history: [], host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {}
     };
   }
+
+  var botTimer = null;
 
   var saved = MLT.store(SAVE);
   var G = saved || blankGame();
@@ -30,6 +32,7 @@
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
+  if (!G.lastSeenAt) G.lastSeenAt = {};
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -59,7 +62,6 @@
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -67,7 +69,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -80,6 +81,8 @@
     teardownBus(true);
     clearInterval(clockTimer);
     clearInterval(voteClockTimer);
+    if (botTimer) { clearInterval(botTimer); botTimer = null; }
+    G.testerMode = false;
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -95,6 +98,7 @@
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -110,6 +114,7 @@
     teardownBus(true);
     clearInterval(clockTimer);
     clearInterval(voteClockTimer);
+    if (botTimer) { clearInterval(botTimer); botTimer = null; }
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -152,19 +157,16 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 1100 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 1100,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function publicState() {
     var s = {
@@ -230,11 +232,28 @@
     return item;
   }
 
+  /* Two players can submit the exact same fake (same text, maybe different
+     case/punctuation/spacing) in one round. Rather than showing voters two
+     indistinguishable cards for "the same" answer — confusing, and a free
+     tell that duplicates are suspicious — fold them into a single voting
+     card and credit EVERY original author if it gets voted for: `authors`
+     is always an array (one id for an ordinary fake, several for a merged
+     one), so every reader of it (the self-vote guard, the fooled-count
+     scoring, the reveal tag) just iterates it instead of assuming exactly
+     one author. Nothing here is lost: each submitter still risked a
+     distinct text the normal way, they just happened to land on the same
+     wording. */
   function buildChoices() {
-    var real = { id: MLT.uid(), text: G.item.answer, real: true, author: null };
-    var fakes = Object.keys(G.fakes).map(function (pid) {
-      return { id: MLT.uid(), text: G.fakes[pid], real: false, author: pid };
+    var real = { id: MLT.uid(), text: G.item.answer, real: true, authors: [] };
+    var byNorm = {};
+    var order = [];
+    Object.keys(G.fakes).forEach(function (pid) {
+      var text = G.fakes[pid];
+      var norm = MLT.fbNormalize(text);
+      if (!byNorm[norm]) { byNorm[norm] = { id: MLT.uid(), text: text, real: false, authors: [] }; order.push(norm); }
+      byNorm[norm].authors.push(pid);
     });
+    var fakes = order.map(function (norm) { return byNorm[norm]; });
     return MLT.shuffle([real].concat(fakes));
   }
 
@@ -242,6 +261,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -250,7 +270,10 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) {
+          if (bus) bus.send({ t: 'roomfull', to: m.from });
+          return;
+        }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -293,7 +316,7 @@
       G.fakes[m.from] = text;
       A.sfx('blip');
       save(); renderSubmit(); broadcast(true);
-      if (Object.keys(G.fakes).length >= G.players.length) {
+      if (Object.keys(G.fakes).length >= MLT.activePlayers(G, G.players, 40000).length) {
         setTimeout(function () { if (G.phase === 'submit') lockSubmissions(); }, 500);
       }
 
@@ -302,7 +325,7 @@
       if (!playerById(m.from)) return;
       var choice = choiceById(m.pick);
       if (!choice) return;
-      if (choice.author === m.from) {                  /* can't vote for your own fake */
+      if (choice.authors && choice.authors.indexOf(m.from) >= 0) {   /* can't vote for your own fake */
         if (bus) bus.send({ t: 'selfvote', to: m.from });
         return;
       }
@@ -310,7 +333,7 @@
       G.votes[m.from] = m.pick;
       A.sfx('pick');
       save(); renderVote();
-      if (Object.keys(G.votes).length >= G.players.length) {
+      if (Object.keys(G.votes).length >= MLT.activePlayers(G, G.players, 40000).length) {
         setTimeout(function () { if (G.phase === 'vote') doReveal(); }, 700);
       } else {
         broadcast(false);
@@ -460,7 +483,11 @@
       var choice = choiceById(G.votes[voter]);
       if (!choice) return;
       if (choice.real) correctVoters.push(voter);
-      else if (choice.author) fooledCounts[choice.author] = (fooledCounts[choice.author] || 0) + 1;
+      else if (choice.authors) {
+        choice.authors.forEach(function (authorId) {
+          fooledCounts[authorId] = (fooledCounts[authorId] || 0) + 1;
+        });
+      }
     });
     var totalVoters = Object.keys(G.votes).length;
     if (totalVoters > 0) {
@@ -699,7 +726,7 @@
       var pct = cast ? Math.round((n / cast) * 100) : 0;
       var fill = el('i', { style: 'width:0%;background:' + (c.real ? '#3dff9e' : '#ff2d95') });
       var row = el('div', { class: 'fb-reveal-row' + (c.real ? ' real' : '') }, [
-        el('div', { class: 'fb-rr-tag', style: 'color:' + (c.real ? '#3dff9e' : '#ff2d95'), text: c.real ? 'THE TRUTH' : 'FAKE · by ' + nameOf(c.author) }),
+        el('div', { class: 'fb-rr-tag', style: 'color:' + (c.real ? '#3dff9e' : '#ff2d95'), text: c.real ? 'THE TRUTH' : 'FAKE · by ' + (c.authors || []).map(nameOf).join(' & ') }),
         el('div', { class: 'fb-rr-text', text: c.text }),
         el('div', { class: 'track' }, [fill]),
         el('div', { class: 'tiny', text: n + (n === 1 ? ' vote' : ' votes') + (voters.length ? ' · ' + voters.join(', ') : '') })
@@ -714,35 +741,18 @@
     $('#btnNext').textContent = (G.round + 1 >= G.total) ? 'Final standings' : 'Next round';
   }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + (p.pts === 1 ? ' point' : ' points') })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     document.documentElement.style.setProperty('--accent', '#ffd23f');
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' point' : ' points'); },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        if (MLT.audio) MLT.audio.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -768,8 +778,6 @@
     $('#finalTitle').textContent = sorted.length && sorted[0].pts
       ? sorted[0].name + " can't be fooled"
       : 'Final standings';
-
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -781,10 +789,82 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* tester mode — bot "players" that act through the same onBusMessage  */
+  /* a real fb-player.js would hit. See MLT.startBotLoop in ui.js for the */
+  /* loop that calls botAct() on an interval while G.testerMode is on.    */
+  /* ------------------------------------------------------------------ */
+  var BOT_FAKES = [
+    'a rubber duck', 'three raccoons', 'a used Zamboni', 'his grandmother',
+    'an inflatable flamingo', 'the Toronto subway', 'a bag of nickels',
+    'an old hockey stick', 'a suspicious casserole', 'a parking ticket',
+    'a bowl of cold soup', 'his landlord', 'a single roller skate'
+  ];
+  function botFakeAnswer() {
+    return BOT_FAKES[Math.floor(Math.random() * BOT_FAKES.length)];
+  }
+
+  /* Picks a vote choice for `bot`, excluding any choice bot itself authored
+     (same self-vote rule a real player is held to — see the 'vote' handler
+     above). Sometimes "cheats" by reading the real answer straight from the
+     choices list so the correct-guess/reveal paths get exercised, sometimes
+     picks a decoy, for a realistic mix. */
+  function botPickVote(bot) {
+    var options = G.choices.filter(function (c) {
+      return !(c.authors && c.authors.indexOf(bot.id) >= 0);
+    });
+    if (!options.length) return null;
+    if (Math.random() < 0.5) {
+      var real = options.filter(function (c) { return c.real; })[0];
+      if (real) return real.id;
+    }
+    return options[Math.floor(Math.random() * options.length)].id;
+  }
+
+  function botAct() {
+    if (!G || !G.testerMode) return;
+    var bots = G.players.filter(function (p) { return p.isBot; });
+    if (!bots.length) return;
+    if (G.phase === 'submit') {
+      if (!G.item) return;
+      bots.forEach(function (bot) {
+        if (G.fakes[bot.id]) return;
+        if (Math.random() > 0.4) return;
+        onBusMessage({ t: 'fake', from: bot.id, round: G.round, text: botFakeAnswer() });
+      });
+    } else if (G.phase === 'vote') {
+      if (!G.choices.length) return;
+      bots.forEach(function (bot) {
+        if (G.votes[bot.id]) return;
+        if (Math.random() > 0.45) return;
+        var pick = botPickVote(bot);
+        if (pick) onBusMessage({ t: 'vote', from: bot.id, round: G.round, pick: pick });
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* wiring                                                              */
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('#btnTester').click(); }
+  });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

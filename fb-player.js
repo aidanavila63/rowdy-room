@@ -21,7 +21,17 @@
   $('#code').value = urlCode || me.code || '';
   $('#name').value = me.name || '';
   if (!me.name && MLT.qs('nm')) $('#name').value = MLT.qs('nm');
-  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) setTimeout(join, 30);
+  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) {
+    setTimeout(join, 30);
+  } else {
+    /* Smooth the join flow: put the cursor straight into whichever field still
+       needs the player's attention — a QR scan (code prefilled) jumps right to
+       naming yourself, a cold visit (nothing prefilled) jumps right to the code. */
+    setTimeout(function () {
+      var f = $('#code').value ? $('#name') : $('#code');
+      if (f && document.activeElement !== f) f.focus();
+    }, 50);
+  }
 
   document.documentElement.style.setProperty('--accent', ACCENT);
 
@@ -39,6 +49,8 @@
     A.sfx('join');
     $('#status').classList.remove('hidden');
     bus = MLT.createBus({ code: code, role: 'player' });
+    MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
+    MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
@@ -47,7 +59,16 @@
     $('#waitHi').textContent = "You're in, " + name + '!';
     sayHello();
     clearInterval(helloTimer);
-    helloTimer = setInterval(function () { if (!S) sayHello(); }, 5000);
+    var helloAttempts = 0, noticedSlow = false;
+    helloTimer = setInterval(function () {
+      if (S) return;
+      helloAttempts++;
+      sayHello();
+      if (!noticedSlow && helloAttempts >= 3) {
+        noticedSlow = true;
+        MLT.toast('Still trying to reach that room — double-check the code on the big screen');
+      }
+    }, 5000);
   }
 
   function sayHello() {
@@ -74,6 +95,15 @@
     if (MLT.handleAdvance(m, me.name)) return;
     if (MLT.handleLobbyPoll(m, function (v) { if (bus) bus.send(v); })) return;
     if (m.t === 'closed') { roomClosed(); return; }
+    if (m.t === 'roomfull') {
+      if (m.to === me.id) {
+        clearInterval(helloTimer);
+        if (bus) { bus.close(); bus = null; }
+        MLT.toast('Room is full (10/10) — try another room');
+        show('join');
+      }
+      return;
+    }
     if (m.t === 'tooclose' && m.to === me.id) {
       MLT.toast("That's too close to the real answer — try another fake");
       return;
@@ -176,14 +206,26 @@
 
   function renderSubmit() {
     if (fakeRound !== S.round) { myFake = ''; fakeRound = -1; }
+    /* "Have I already answered?" has to be re-derived from server truth
+       (S.submitted) too, not just the local myFake/fakeRound vars — those
+       reset to their initial values on a page refresh mid-round, which would
+       otherwise show a fresh blank form for a round we've already answered
+       and risk sending a second, different fake answer over the real one. */
+    var localSent = fakeRound === S.round;
+    var serverSent = (S.submitted || []).indexOf(me.id) >= 0;
+    var sent = localSent || serverSent;
     $('#subBanner').textContent = 'Round ' + (S.round + 1) + ' / ' + S.total;
     $('#subPromptText').textContent = S.prompt;
-    var sent = fakeRound === S.round;
-    $('#fakeInput').disabled = false;
-    if (sent && document.activeElement !== $('#fakeInput')) $('#fakeInput').value = myFake;
+    /* We only know the exact submitted text when WE sent it this session
+       (myFake). After a refresh, serverSent can be true with myFake unknown
+       — lock the field instead of showing it blank-and-editable, which would
+       look unanswered and invite overwriting the real answer. */
+    $('#fakeInput').disabled = serverSent && !localSent;
+    $('#btnSendFake').disabled = serverSent && !localSent;
+    if (localSent && document.activeElement !== $('#fakeInput')) $('#fakeInput').value = myFake;
     var count = (S.submitted || []).length;
     $('#subHint').textContent = sent
-      ? 'Sent — you can still change it. ' + count + '/' + S.players.length + ' have answered.'
+      ? (localSent ? 'Sent — you can still change it. ' : 'Already answered — waiting on others. ') + count + '/' + S.players.length + ' have answered.'
       : 'Write a believable fake answer. ' + count + '/' + S.players.length + ' have answered.';
     runClock();
 
@@ -233,6 +275,14 @@
 
   function renderVote() {
     if (votedRound !== S.round) { myVote = null; votedRound = -1; }
+    /* Same server-truth-wins pattern as renderSubmit: a refresh mid-vote
+       wipes myVote/votedRound, but S.voted (server truth) still knows we
+       voted. We just can't know WHICH choice we picked (the state never
+       leaks picks mid-round), so we lock the grid instead of silently
+       letting a reload turn into a different, unintended vote. */
+    var localVoted = votedRound === S.round;
+    var serverVoted = (S.voted || []).indexOf(me.id) >= 0;
+    var votedAtAll = localVoted || serverVoted;
     $('#vBanner').textContent = 'Round ' + (S.round + 1) + ' / ' + S.total;
     $('#vPromptText').textContent = S.prompt;
 
@@ -248,15 +298,18 @@
         }, [el('span', { text: c.text })]));
       });
     }
+    var lockedBlind = serverVoted && !localVoted;
     MLT.$$('#vGrid .fb-choice').forEach(function (b) {
       var picked = myVote === b.getAttribute('data-cid');
       b.setAttribute('aria-pressed', picked ? 'true' : 'false');
-      b.classList.toggle('dimmed', !!myVote && !picked);
+      b.classList.toggle('dimmed', votedAtAll && !picked);
+      b.disabled = lockedBlind;
     });
 
     var voted = (S.voted || []).length;
-    $('#vHint').textContent = myVote
-      ? 'Locked in · ' + voted + '/' + S.players.length + ' voted — you can still change it.'
+    $('#vHint').textContent = votedAtAll
+      ? (localVoted ? 'Locked in · ' + voted + '/' + S.players.length + ' voted — you can still change it.'
+        : 'Already voted · ' + voted + '/' + S.players.length + ' voted.')
       : 'Which one is the real answer? ' + voted + '/' + S.players.length + ' voted.';
 
     runVoteClock();
@@ -315,7 +368,7 @@
       var mine = myVote === c.id;
       var fill = el('i', { style: 'width:0%;background:' + (c.real ? '#3dff9e' : '#ff2d95') });
       list.appendChild(el('div', { class: 'fb-reveal-row' + (c.real ? ' real' : '') }, [
-        el('div', { class: 'fb-rr-tag', style: 'color:' + (c.real ? '#3dff9e' : '#ff2d95'), text: (c.real ? 'THE TRUTH' : 'FAKE · by ' + playerName(c.author)) + (mine ? ' · your pick' : '') }),
+        el('div', { class: 'fb-rr-tag', style: 'color:' + (c.real ? '#3dff9e' : '#ff2d95'), text: (c.real ? 'THE TRUTH' : 'FAKE · by ' + (c.authors || []).map(playerName).join(' & ')) + (mine ? ' · your pick' : '') }),
         el('div', { class: 'fb-rr-text', text: c.text }),
         el('div', {}, [el('div', { class: 'track' }, [fill])]),
         el('div', { class: 'tiny', text: n + (n === 1 ? ' vote' : ' votes') })

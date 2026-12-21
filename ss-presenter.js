@@ -16,9 +16,12 @@
       round: 0, artistId: null, word: null, usedWords: [],
       liveStrokes: [], guessed: {}, guessOrder: [],
       endsAt: null, history: [],
-      host: null, lastCmd: 0, lastActivity: Date.now()
+      host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {}
     };
   }
+
+  var botTimer = null;
+  var botDrawState = null; /* { round, strokes } — ephemeral, not persisted */
 
   var saved = MLT.store(SAVE);
   var G = saved || blankGame();
@@ -31,6 +34,7 @@
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
+  if (!G.lastSeenAt) G.lastSeenAt = {};
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -60,7 +64,6 @@
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -68,7 +71,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -80,6 +82,9 @@
   function newRoom(forceCode) {
     teardownBus(true);
     clearInterval(clockTimer);
+    if (botTimer) { clearInterval(botTimer); botTimer = null; }
+    botDrawState = null;
+    G.testerMode = false;
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -98,6 +103,7 @@
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -112,6 +118,8 @@
   function closeRoom(reason) {
     teardownBus(true);
     clearInterval(clockTimer);
+    if (botTimer) { clearInterval(botTimer); botTimer = null; }
+    botDrawState = null;
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -152,19 +160,20 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 500 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  /* Debounced broadcast, coalescing bursts of updates (e.g. one per live
+     stroke update while the artist draws, often faster than the debounce
+     window) into a send at least every ~500ms — see MLT.createBroadcaster
+     in ui.js for the starvation bug this centralizes the fix for. */
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 500,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function poolFromPacks() {
     var pool = [];
@@ -234,6 +243,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -242,7 +252,10 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) {
+          if (bus) bus.send({ t: 'roomfull', to: m.from });
+          return;
+        }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -274,7 +287,7 @@
     } else if (m.t === 'strokes') {
       if (G.phase !== 'draw' || m.from !== G.artistId || m.round !== G.round) return;
       G.liveStrokes = MLT.ssSanitizeStrokes(m.strokes);
-      save(); broadcast(false);
+      save(); renderDraw(); broadcast(false);
 
     } else if (m.t === 'needword') {
       if (G.phase === 'draw' && m.from === G.artistId) sendSecretWord();
@@ -294,7 +307,8 @@
         if (pl) pl.pts += pts;
         A.sfx('pick');
         save(); renderDraw(); broadcast(true);
-        var totalGuessers = Math.max(0, G.N - 1);
+        var totalGuessers = MLT.activePlayers(G, G.players, 40000)
+          .filter(function (pp) { return pp.id !== G.artistId; }).length;
         if (totalGuessers > 0 && Object.keys(G.guessed).length >= totalGuessers) {
           setTimeout(function () { if (G.phase === 'draw') doReveal(); }, 700);
         }
@@ -647,35 +661,18 @@
     $('#btnNextRound').textContent = (G.round + 1 >= G.totalRounds) ? 'Final standings' : 'Next round';
   }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + ' pts' })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     document.documentElement.style.setProperty('--accent', '#3dff9e');
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + ' pts'; },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        if (MLT.audio) MLT.audio.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -699,7 +696,6 @@
     });
 
     $('#finalTitle').textContent = sorted.length ? sorted[0].name + ' draws (and guesses) the best' : 'Final standings';
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -710,10 +706,85 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* tester mode — bot "players" that act through the same onBusMessage  */
+  /* a real ss-player.js would hit. See MLT.startBotLoop in ui.js for the */
+  /* loop that calls botAct() on an interval while G.testerMode is on.    */
+  /* ------------------------------------------------------------------ */
+  function botStroke() {
+    var n = 2 + Math.floor(Math.random() * 3);
+    var x = Math.random() * MLT.SS_CANVAS_W, y = Math.random() * MLT.SS_CANVAS_H;
+    var pts = [Math.round(x), Math.round(y)];
+    for (var j = 1; j < n; j++) {
+      x = Math.max(0, Math.min(MLT.SS_CANVAS_W, x + (Math.random() - 0.5) * 60));
+      y = Math.max(0, Math.min(MLT.SS_CANVAS_H, y + (Math.random() - 0.5) * 60));
+      pts.push(Math.round(x), Math.round(y));
+    }
+    return {
+      c: MLT.SS_SWATCHES[Math.floor(Math.random() * MLT.SS_SWATCHES.length)],
+      p: pts, w: MLT.SS_DEFAULT_STROKE_W
+    };
+  }
+
+  function botWrongGuess() {
+    var pool = poolFromPacks().filter(function (w) { return w !== G.word; });
+    if (!pool.length) return 'hmm';
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function botAct() {
+    if (!G || !G.testerMode) return;
+    var bots = G.players.filter(function (p) { return p.isBot; });
+    if (!bots.length || G.phase !== 'draw') return;
+
+    /* If the current artist is a bot, stream a few small live strokes over
+       the round the same way ss-player.js's dirty-flag interval would —
+       each tick appends one more stroke and resends the WHOLE strokes
+       array (onBusMessage replaces G.liveStrokes wholesale, same as a real
+       'strokes' message), so the presenter's own canvas fills in
+       progressively instead of popping in all at once. */
+    var artist = bots.filter(function (b) { return b.id === G.artistId; })[0];
+    if (artist) {
+      if (!botDrawState || botDrawState.round !== G.round) botDrawState = { round: G.round, strokes: [] };
+      if (botDrawState.strokes.length < 6 && Math.random() < 0.7) {
+        botDrawState.strokes.push(botStroke());
+        onBusMessage({ t: 'strokes', from: artist.id, round: G.round, strokes: botDrawState.strokes.slice() });
+      }
+    }
+
+    bots.forEach(function (bot) {
+      if (bot.id === G.artistId) return;
+      if (G.guessed[bot.id] !== undefined) return;
+      if (Math.random() > 0.35) return;
+      /* cheat and nail the secret word about half the time, so both the
+         reveal path and the ongoing-guessing path get exercised */
+      var text = (G.word && Math.random() < 0.5) ? G.word : botWrongGuess();
+      onBusMessage({ t: 'guess', from: bot.id, round: G.round, text: text });
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* wiring                                                              */
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('#btnTester').click(); }
+  });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

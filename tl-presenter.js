@@ -24,7 +24,7 @@
       moveCounts: {}, itemMoveCounts: {}, roundMoveCounts: {},
       contested: null, argueVotes: {},
       players: [], endsAt: null,
-      history: [], host: null, lastCmd: 0, lastActivity: Date.now()
+      history: [], host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {}
     };
   }
 
@@ -47,6 +47,7 @@
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
+  if (!G.lastSeenAt) G.lastSeenAt = {};
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -73,10 +74,10 @@
   /* transport                                                           */
   /* ------------------------------------------------------------------ */
   var bus = null;
+  var botTimer = null;
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -84,7 +85,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -96,6 +96,7 @@
   function newRoom(forceCode) {
     teardownBus(true);
     clearInterval(clockTimer);
+    clearInterval(botTimer);
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -118,6 +119,7 @@
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -132,6 +134,7 @@
   function closeRoom(reason) {
     teardownBus(true);
     clearInterval(clockTimer);
+    clearInterval(botTimer);
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -175,19 +178,22 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 1100 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  /* Rank-phase actions (claim/place/release/buildready) call broadcast(true)
+     very frequently — several times a second when multiple players are
+     grabbing items at once. createBroadcaster's immediate path fires
+     publish() synchronously (no setTimeout(..., 0) hop like the old
+     hand-rolled version), so a burst of simultaneous immediate sends can no
+     longer race/reset each other mid-flight. */
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 1100,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function publicState() {
     var s = {
@@ -281,6 +287,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -289,7 +296,7 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) { if (bus) bus.send({ t: 'roomfull', to: m.from }); return; }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -340,7 +347,7 @@
       G.personal[m.from] = assign;
       A.sfx('blip');
       save(); renderRank(); broadcast(true);
-      if (Object.keys(G.personal).length >= G.players.length) {
+      if (Object.keys(G.personal).length >= MLT.activePlayers(G, G.players, 40000).length) {
         setTimeout(function () { if (G.phase === 'rank') lockRanks(); }, 500);
       }
 
@@ -353,6 +360,7 @@
       if (!held || held === m.from || stale) {
         G.claims[m.itemId] = m.from;
         G.claimedAt[m.itemId] = Date.now();
+        A.sfx('tick');
         save(); renderBuild(); broadcast(true);
       } else if (bus) {
         bus.send({ t: 'claimrejected', to: m.from, itemId: m.itemId });
@@ -391,7 +399,7 @@
       G.buildReady[m.from] = true;
       A.sfx('blip');
       save(); renderBuild(); broadcast(true);
-      if (Object.keys(G.buildReady).length >= G.players.length) {
+      if (Object.keys(G.buildReady).length >= MLT.activePlayers(G, G.players, 40000).length) {
         setTimeout(function () { if (G.phase === 'build') lockBoard(); }, 500);
       }
 
@@ -402,11 +410,66 @@
       G.argueVotes[m.from] = m.vote;
       A.sfx('pick');
       save(); renderArgue();
-      if (Object.keys(G.argueVotes).length >= G.players.length) {
+      if (Object.keys(G.argueVotes).length >= MLT.activePlayers(G, G.players, 40000).length) {
         setTimeout(function () { if (G.phase === 'argue') resolveArgue(); }, 600);
       } else {
         broadcast(false);
       }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tester mode — bots rank privately, then claim/place/lock-in on the   */
+  /* shared build board, then vote in the argue phase                    */
+  /* ------------------------------------------------------------------ */
+  function botAct() {
+    var phase = G.phase;
+    if (phase === 'rank') {
+      if (!G.items || !G.items.length) return;
+      G.players.filter(function (p) { return p.isBot; }).forEach(function (bot) {
+        if (G.personal[bot.id]) return;
+        if (Math.random() > 0.45) return;
+        var assign = {};
+        G.items.forEach(function (it) { assign[it.id] = TIERS[Math.floor(Math.random() * TIERS.length)]; });
+        onBusMessage({ t: 'rank', from: bot.id, round: G.round, assign: assign });
+      });
+
+    } else if (phase === 'build') {
+      if (!G.items || !G.items.length) return;
+      G.players.filter(function (p) { return p.isBot; }).forEach(function (bot) {
+        if (G.buildReady[bot.id]) return;
+        var heldId = null;
+        Object.keys(G.claims).forEach(function (itemId) { if (G.claims[itemId] === bot.id) heldId = itemId; });
+        if (heldId) {
+          if (Math.random() > 0.5) return;
+          /* cheat a little: place it where the bot itself privately ranked it,
+             so correct-ish placements (and the resulting scoring/argue paths)
+             get exercised too, not just random ones */
+          var mine = (G.personal[bot.id] || {})[heldId];
+          var tier = TIERS.indexOf(mine) >= 0 ? mine : TIERS[Math.floor(Math.random() * TIERS.length)];
+          onBusMessage({ t: 'place', from: bot.id, itemId: heldId, tier: tier, round: G.round });
+          return;
+        }
+        var upForGrabs = G.items.filter(function (it) { return !G.board[it.id] && !G.claims[it.id]; });
+        if (!upForGrabs.length) {
+          var allPlaced = G.items.every(function (it) { return !!G.board[it.id]; });
+          if (allPlaced && Math.random() < 0.5) {
+            onBusMessage({ t: 'buildready', from: bot.id, round: G.round });
+          }
+          return;
+        }
+        if (Math.random() > 0.45) return;
+        var choice = upForGrabs[Math.floor(Math.random() * upForGrabs.length)];
+        onBusMessage({ t: 'claim', from: bot.id, itemId: choice.id, round: G.round });
+      });
+
+    } else if (phase === 'argue') {
+      G.players.filter(function (p) { return p.isBot; }).forEach(function (bot) {
+        if (G.argueVotes[bot.id]) return;
+        if (Math.random() > 0.45) return;
+        var vote = Math.random() < 0.5 ? 'agree' : 'movedown';
+        onBusMessage({ t: 'arguevote', from: bot.id, round: G.round, vote: vote });
+      });
     }
   }
 
@@ -933,35 +996,18 @@
     $('#btnNext').textContent = (G.round + 1 >= G.total) ? 'Final standings' : 'Next round';
   }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + (p.pts === 1 ? ' point' : ' points') })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     document.documentElement.style.setProperty('--accent', '#ffd23f');
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' point' : ' points'); },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        A.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -990,8 +1036,6 @@
     $('#finalTitle').textContent = sorted.length && sorted[0].pts
       ? sorted[0].name + ' reads the room best'
       : 'Final standings';
-
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -1008,6 +1052,22 @@
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#btnTester').click(); });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

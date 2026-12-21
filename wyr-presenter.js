@@ -13,7 +13,8 @@
       chains: MLT.WYR_CHAINS.map(function (c) { return c.id; }),
       order: [], cur: null, curIdx: 0, carryText: null,
       questions: [], players: [], votes: {}, endsAt: null,
-      history: [], host: null, lastCmd: 0, lastActivity: Date.now()
+      history: [], host: null, lastCmd: 0, lastActivity: Date.now(),
+      lastSeenAt: {}, startRoster: []
     };
   }
 
@@ -25,6 +26,8 @@
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
   if (!G.questions) G.questions = [];
+  if (!G.lastSeenAt) G.lastSeenAt = {};
+  if (!G.startRoster) G.startRoster = [];
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -51,10 +54,10 @@
   /* transport                                                           */
   /* ------------------------------------------------------------------ */
   var bus = null;
+  var botTimer = null;
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -62,7 +65,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -83,10 +85,12 @@
     G.players = [];
     G.questions = [];
     G.order = []; G.cur = null; G.curIdx = 0; G.carryText = null;
+    G.startRoster = [];
     G.history = [];
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -140,19 +144,16 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 1100 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 1100,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function currentQ() { return G.questions[G.round] || { a: '', b: '', chain: G.chains[0] }; }
 
@@ -231,6 +232,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -239,7 +241,10 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) {
+          if (bus) bus.send({ t: 'full', to: m.from });
+          return;
+        }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -276,12 +281,26 @@
       G.votes[m.from] = m.pick;
       A.sfx('pick');
       save(); renderAsk();
-      if (Object.keys(G.votes).length >= G.players.length && G.players.length) {
+      if (Object.keys(G.votes).length >= MLT.activePlayers(G, G.players, 40000).length && G.players.length) {
         setTimeout(function () { if (G.phase === 'ask') doReveal(); }, 700);
       } else {
         broadcast(false);
       }
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tester mode — bot players pick a or b the same way a real phone would */
+  /* ------------------------------------------------------------------ */
+  function botAct() {
+    if (!G.testerMode || G.phase !== 'ask') return;
+    var bots = G.players.filter(function (p) { return p.isBot; });
+    bots.forEach(function (bot) {
+      if (G.votes[bot.id]) return;
+      if (Math.random() > 0.45) return;
+      var pick = Math.random() < 0.5 ? 'a' : 'b';
+      onBusMessage({ t: 'vote', from: bot.id, round: G.round, pick: pick });
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -295,6 +314,7 @@
     G.round = 0;
     G.history = [];
     G.order = []; G.cur = null; G.curIdx = 0; G.carryText = null;
+    G.startRoster = G.players.map(function (p) { return p.id; });
     G.questions = [buildRound(null)];
     G.players.forEach(function (p) { p.pts = 0; });
     startRound();
@@ -420,6 +440,10 @@
     if (G.phase !== 'ask') return;
     clearInterval(clockTimer);
     G.votes = {};
+    /* Was only clearing votes and restarting the clock on the same pair —
+       actually move on, the same way a normal round advance picks a fresh
+       pairing off the ladder. */
+    G.questions[G.round] = buildRound(null);
     startRound();
   }
 
@@ -427,7 +451,7 @@
     G.phase = 'lobby';
     G.round = 0; G.votes = {}; G.endsAt = null; G.history = [];
     G.order = []; G.cur = null; G.curIdx = 0; G.carryText = null;
-    G.questions = [];
+    G.questions = []; G.startRoster = [];
     G.players.forEach(function (p) { p.pts = 0; });
     save();
     show('lobby'); renderLobby(); renderChains(); broadcast(true);
@@ -438,7 +462,11 @@
   /* awards — no per-round "target", so keep it to two overall reads     */
   /* ------------------------------------------------------------------ */
   function computeAwards() {
-    if (G.players.length < 2 || !G.history.length) return [];
+    /* Gate on who started this game (G.startRoster, captured once in
+       startGame and left untouched by anyone leaving mid-game), not the
+       live G.players count, so awards don't silently vanish just because
+       the room thinned out by the end. */
+    if ((G.startRoster ? G.startRoster.length : G.players.length) < 2 || !G.history.length) return [];
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
     var awards = [];
     if (sorted[0] && sorted[0].pts > 0) {
@@ -597,34 +625,17 @@
   }
   function MLT_SHOW_VOTERS() { return !!G.showVoters; }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + (p.pts === 1 ? ' agreed call' : ' agreed calls') })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' agreed call' : ' agreed calls'); },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        if (MLT.audio) MLT.audio.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -652,7 +663,6 @@
       : 'Final standings';
 
     document.documentElement.style.setProperty('--accent', '#ffd23f');
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -691,6 +701,24 @@
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('#btnTester').click();
+  });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

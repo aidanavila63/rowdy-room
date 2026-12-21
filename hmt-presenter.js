@@ -13,7 +13,7 @@
       round: 0, total: 10, secs: 20, showVoters: true,
       facts: {}, questions: [],
       players: [], votes: {}, endsAt: null,
-      history: [], host: null, lastCmd: 0, lastActivity: Date.now()
+      history: [], host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {}
     };
   }
 
@@ -24,6 +24,7 @@
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
+  if (!G.lastSeenAt) G.lastSeenAt = {};
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -64,10 +65,20 @@
   /* transport                                                           */
   /* ------------------------------------------------------------------ */
   var bus = null;
+  var botTimer = null;
+  var BOT_FACTS = [
+    'once got lost in a corn maze for three hours',
+    'can recite the alphabet backwards',
+    'has a secret talent for synchronized swimming',
+    'once won a hot dog eating contest',
+    'is weirdly good at parallel parking',
+    'has climbed a water tower on a dare',
+    'collects novelty rubber ducks',
+    'learned to juggle from a YouTube video'
+  ];
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -75,7 +86,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -87,6 +97,7 @@
   function newRoom(forceCode) {
     teardownBus(true);
     clearInterval(clockTimer);
+    clearInterval(botTimer);
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.seq = 0;
     G.phase = 'lobby';
@@ -100,6 +111,7 @@
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -113,6 +125,7 @@
   function closeRoom(reason) {
     teardownBus(true);
     clearInterval(clockTimer);
+    clearInterval(botTimer);
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -153,19 +166,16 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 1100 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 1100,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function currentQ() { return G.questions[G.round] || { t: '', authorId: null }; }
 
@@ -185,6 +195,46 @@
       G.facts[id].forEach(function (f) { pool.push({ t: f.t, authorId: id }); });
     });
     return pool;
+  }
+
+  /* When a player leaves mid-game, any of their facts still sitting unused
+     in G.questions (queued for a future round) would otherwise surface
+     later with no author left in G.players to credit — nameOf() falls back
+     to '—' and the player screen can't offer the (now-gone) author as a
+     guessable option. Drop those unused facts from the pool so that round
+     can never come up broken. Anything before the current round is already
+     locked into G.history and left untouched; if the round that's live
+     right now (phase 'ask') turns out to be theirs, treat it exactly like
+     the host's "Skip" button — restart on whatever question slides into
+     its place. */
+  function dropDepartedFacts(playerId) {
+    delete G.facts[playerId];
+    if (!G.questions || !G.questions.length) return;
+    var activeRoundLost = G.phase === 'ask' && G.questions[G.round] && G.questions[G.round].authorId === playerId;
+    var kept = [];
+    for (var i = 0; i < G.questions.length; i++) {
+      var isUnused = i > G.round || (i === G.round && G.phase === 'ask');
+      if (isUnused && G.questions[i].authorId === playerId) continue;
+      kept.push(G.questions[i]);
+    }
+    G.questions = kept;
+    if (G.total > G.questions.length) G.total = G.questions.length;
+    if (activeRoundLost) {
+      clearInterval(clockTimer);
+      G.votes = {};
+      if (G.round >= G.questions.length) {
+        G.phase = 'final';
+        save();
+        show('final');
+        renderFinal();
+        broadcast(true);
+        A.music(null);
+        A.sfx('gameover');
+        setTimeout(function () { if (G.phase === 'final') A.music('lobby'); }, 4200);
+        return;
+      }
+      startRound();
+    }
   }
 
   function publicState() {
@@ -239,6 +289,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -247,7 +298,7 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) { if (bus) bus.send({ t: 'roomfull', to: m.from }); return; }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -259,6 +310,7 @@
         G.players.splice(i, 1);
         if (G.host === m.from) G.host = null;
         if (G.players.length === 0) { closeRoom('Everyone left — room closed'); return; }
+        dropDepartedFacts(m.from);
         A.sfx('bye'); save(); renderAll(); broadcast(true);
       }
 
@@ -298,12 +350,43 @@
       G.votes[m.from] = m.pick;
       A.sfx('pick');
       save(); renderAsk();
-      var eligible = G.players.length - (playerById(q.authorId) ? 1 : 0);
+      var eligible = MLT.activePlayers(G, G.players, 40000).length - (playerById(q.authorId) ? 1 : 0);
       if (Object.keys(G.votes).length >= eligible && eligible > 0) {
         setTimeout(function () { if (G.phase === 'ask') doReveal(); }, 700);
       } else {
         broadcast(false);
       }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tester mode — bots submit a fact in the lobby (so the 3-fact start    */
+  /* gate can clear with zero humans), then guess an author each round    */
+  /* ------------------------------------------------------------------ */
+  function botAct() {
+    if (G.phase === 'lobby') {
+      G.players.filter(function (p) { return p.isBot; }).forEach(function (bot) {
+        if ((G.facts[bot.id] || []).length >= 1) return;
+        if (Math.random() > 0.6) return;
+        var line = BOT_FACTS[Math.floor(Math.random() * BOT_FACTS.length)];
+        onBusMessage({ t: 'fact', from: bot.id, text: bot.name + ' ' + line });
+      });
+
+    } else if (G.phase === 'ask') {
+      var q = currentQ();
+      G.players.filter(function (p) { return p.isBot; }).forEach(function (bot) {
+        if (bot.id === q.authorId) return; // can't guess your own fact
+        if (G.votes[bot.id]) return;
+        if (Math.random() > 0.45) return;
+        var target;
+        if (Math.random() < 0.4 && q.authorId) target = q.authorId; // cheat sometimes so correct-guess paths run too
+        else {
+          var others = G.players.filter(function (p) { return p.id !== bot.id; });
+          if (!others.length) return;
+          target = others[Math.floor(Math.random() * others.length)].id;
+        }
+        onBusMessage({ t: 'vote', from: bot.id, round: G.round, pick: target });
+      });
     }
   }
 
@@ -646,35 +729,18 @@
     $('#btnNext').textContent = (G.round + 1 >= G.total) ? 'Final standings' : 'Next question';
   }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + (p.pts === 1 ? ' point' : ' points') })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     document.documentElement.style.setProperty('--accent', '#ffd23f');
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' point' : ' points'); },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        A.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -700,8 +766,6 @@
     $('#finalTitle').textContent = sorted.length && sorted[0].pts
       ? sorted[0].name + " knows this room best"
       : 'Final standings';
-
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -716,6 +780,22 @@
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#btnTester').click(); });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

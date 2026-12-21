@@ -17,7 +17,8 @@
       round: 0, clueGiverId: null, item: null, usedPhrases: [],
       liveClues: [], guessed: {}, guessOrder: [],
       endsAt: null, history: [],
-      host: null, lastCmd: 0, lastActivity: Date.now()
+      host: null, lastCmd: 0, lastActivity: Date.now(),
+      lastSeenAt: {}
     };
   }
 
@@ -34,6 +35,7 @@
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
+  if (!G.lastSeenAt) G.lastSeenAt = {};
   save();
 
   var wantNew = MLT.qs('new') === '1';
@@ -60,10 +62,23 @@
   /* transport                                                           */
   /* ------------------------------------------------------------------ */
   var bus = null;
+  var botTimer = null;
+  /* Generic filler clues — picked at random and double-checked against
+     MLT.tcCheckClue before sending, so a bot clue-giver never trips over
+     the taboo list just by bad luck. */
+  var BOT_CLUE_FILLERS = [
+    'a common thing', 'you see this often', 'an everyday item',
+    'people use this a lot', 'found around the house', 'pretty simple really',
+    'think about daily life', 'something ordinary', 'very well known',
+    'kind of a basic idea', 'lots of people know this'
+  ];
+  var BOT_WRONG_GUESSES = [
+    'banana', 'mystery box', 'a cloud', 'something else', 'no idea honestly',
+    'a rock', 'a sandwich', 'a shoe', 'the moon', 'a chair'
+  ];
 
   function connect() {
     if (bus) bus.close();
-    clearTimeout(pubTimer);
     bus = MLT.createBus({ code: G.code, role: 'host' });
     $('#status').classList.remove('hidden');
     MLT.wireStatus(bus, $('#status'));
@@ -71,7 +86,6 @@
   }
 
   function teardownBus(announce) {
-    clearTimeout(pubTimer);
     if (bus) {
       if (announce) bus.send({ t: 'closed' });
       bus.clearState();
@@ -101,6 +115,7 @@
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
+    G.lastSeenAt = {};
     save();
     connect();
     show('lobby');
@@ -155,19 +170,16 @@
     }
   }
 
-  var lastPub = 0, pubTimer = null;
-  function broadcast(now) {
-    var wait = now ? 0 : Math.max(0, 500 - (Date.now() - lastPub));
-    clearTimeout(pubTimer);
-    pubTimer = setTimeout(function () {
+  var broadcast = MLT.createBroadcaster({
+    debounceMs: 500,
+    publish: function () {
       if (!bus) return;
-      lastPub = Date.now();
       G.seq++;
       G.lastActivity = Date.now();
       save();
       bus.sendState({ t: 'state', seq: G.seq, now: Date.now(), s: publicState() });
-    }, wait);
-  }
+    }
+  });
 
   function poolFromPacks() {
     var pool = [];
@@ -273,6 +285,7 @@
   /* incoming                                                            */
   /* ------------------------------------------------------------------ */
   function onBusMessage(m) {
+    if (m && m.from) MLT.touchPresence(G, m.from);
     if (m.t === 'hello') {
       if (!m.from || !m.name) return;
       var p = playerById(m.from);
@@ -281,7 +294,10 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
       } else {
-        if (G.players.length >= 10) return;
+        if (G.players.length >= 10) {
+          if (bus) bus.send({ t: 'full', to: m.from });
+          return;
+        }
         G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
         A.sfx('join');
       }
@@ -333,7 +349,7 @@
       }
       if (G.liveClues.length >= 20) G.liveClues.shift();
       G.liveClues.push(text);
-      save(); broadcast(true);
+      save(); renderClue(); broadcast(true);
       A.sfx('blip');
 
     } else if (m.t === 'needitem') {
@@ -354,14 +370,45 @@
         if (pl) pl.pts += pts;
         A.sfx('pick');
         save(); renderClue(); broadcast(true);
-        var totalGuessers = Math.max(0, G.N - 1);
-        if (totalGuessers > 0 && Object.keys(G.guessed).length >= totalGuessers) {
+        var activeGuessers = MLT.activePlayers(G, G.players, 40000).filter(function (ap) { return ap.id !== G.clueGiverId; }).length;
+        if (activeGuessers > 0 && Object.keys(G.guessed).length >= activeGuessers) {
           setTimeout(function () { if (G.phase === 'clue') doReveal(); }, 700);
         }
       } else {
         if (bus) bus.send({ t: 'wrong', to: m.from });
       }
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tester mode — bots handle BOTH roles each round: the clue-giver sends */
+  /* live clues (filtered through the real taboo check before sending),   */
+  /* everyone else submits guesses, correct some of the time, cheating by */
+  /* reading the real secret straight off G since this is a test tool.    */
+  /* ------------------------------------------------------------------ */
+  function botAct() {
+    if (!G.testerMode || G.phase !== 'clue' || !G.item) return;
+    var bots = G.players.filter(function (p) { return p.isBot; });
+    bots.forEach(function (bot) {
+      if (bot.id === G.clueGiverId) {
+        if (Math.random() > 0.5) return; /* not every bot clue-giver tick fires */
+        var text = null;
+        for (var i = 0; i < 6 && !text; i++) {
+          var cand = BOT_CLUE_FILLERS[Math.floor(Math.random() * BOT_CLUE_FILLERS.length)];
+          if (!MLT.tcCheckClue(cand, G.item)) text = cand;
+        }
+        if (!text) return;
+        onBusMessage({ t: 'clue', from: bot.id, round: G.round, text: text });
+      } else {
+        if (G.guessed[bot.id] !== undefined) return;
+        if (Math.random() > 0.4) return;
+        var guessRight = Math.random() < 0.5;
+        var guessText = guessRight
+          ? G.item.phrase
+          : BOT_WRONG_GUESSES[Math.floor(Math.random() * BOT_WRONG_GUESSES.length)];
+        onBusMessage({ t: 'guess', from: bot.id, round: G.round, text: guessText });
+      }
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -509,7 +556,11 @@
   /* awards                                                              */
   /* ------------------------------------------------------------------ */
   function computeAwards() {
-    if (G.players.length < 3 || !G.history.length) return [];
+    /* Gate on who started the game (G.order — the clue-giver rotation,
+       which keeps every original participant's id even after someone
+       leaves mid-game), not the live G.players count, so awards don't
+       silently vanish just because the room thinned out by the end. */
+    if ((G.order ? G.order.length : G.players.length) < 3 || !G.history.length) return [];
     var giverTotals = {}, guessTotals = {};
     G.history.forEach(function (h) {
       giverTotals[h.clueGiverId] = (giverTotals[h.clueGiverId] || 0) + h.clueGiverPts;
@@ -740,35 +791,18 @@
     $('#btnNextRound').textContent = (G.round + 1 >= G.totalRounds) ? 'Final standings' : 'Next round';
   }
 
-  function renderPodium(node, players) {
-    node.innerHTML = '';
-    var top = players.slice(0, 3);
-    if (!top.length) return;
-    var heights = [168, 122, 92];
-    [1, 0, 2].forEach(function (rank) {
-      var p = top[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = indexOfPlayer(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name }),
-        el('div', { class: 'sc', text: p.pts + ' pts' })
-      ]));
-      var col2 = el('div', { class: 'col', style: 'color:' + col },
-        [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(col2);
-      node.appendChild(slot);
-      setTimeout(function () { col2.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
-    });
-  }
-
   function renderFinal() {
     MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); }, awards: computeAwards() });
     document.documentElement.style.setProperty('--accent', '#3dff9e');
     var sorted = G.players.slice().sort(function (a, b) { return b.pts - a.pts; });
-    renderPodium($('#podium'), sorted);
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + ' pts'; },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
+        if (MLT.audio) MLT.audio.sfx('crown');
+      }
+    });
 
     var lb = $('#lb');
     lb.innerHTML = '';
@@ -792,7 +826,6 @@
     });
 
     $('#finalTitle').textContent = sorted.length ? sorted[0].name + ' talks (and listens) the best' : 'Final standings';
-    MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
   }
 
   function renderAll() {
@@ -807,6 +840,24 @@
   /* ------------------------------------------------------------------ */
   $('#btnCreate').addEventListener('click', newRoom);
   $('#btnResume').addEventListener('click', enterRoom);
+  $('#toggleTester').addEventListener('click', function (e) {
+    e.preventDefault();
+    $('#testerBox').classList.remove('hidden');
+    $('#testerCode').focus();
+  });
+  $('#testerCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('#btnTester').click();
+  });
+  $('#btnTester').addEventListener('click', function () {
+    var n = MLT.parseTesterCode($('#testerCode').value);
+    if (n === null) { MLT.toast('Not a recognized code'); return; }
+    newRoom();
+    MLT.enterTesterMode(G, n);
+    renderLobby();
+    MLT.markTesterBadge($('.brandline'));
+    broadcast(true);
+    botTimer = MLT.startBotLoop(G, botAct, 1100);
+  });
   $('#btnMusic').addEventListener('click', function () { A.ready(); A.toggleMusic(); });
   $('#btnSfx').addEventListener('click', function () { A.ready(); A.toggleSfx(); if (A.state.sfx) A.sfx('blip'); });
   A.onChange(function (s) {

@@ -19,7 +19,17 @@
   $('#code').value = urlCode || me.code || '';
   $('#name').value = me.name || '';
   if (!me.name && MLT.qs('nm')) $('#name').value = MLT.qs('nm');
-  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) setTimeout(join, 30);
+  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) {
+    setTimeout(join, 30);
+  } else {
+    /* Smooth the join flow: put the cursor straight into whichever field still
+       needs the player's attention — a QR scan (code prefilled) jumps right to
+       naming yourself, a cold visit (nothing prefilled) jumps right to the code. */
+    setTimeout(function () {
+      var f = $('#code').value ? $('#name') : $('#code');
+      if (f && document.activeElement !== f) f.focus();
+    }, 50);
+  }
 
   document.documentElement.style.setProperty('--accent', ACCENT);
 
@@ -43,6 +53,8 @@
     A.sfx('join');
     $('#status').classList.remove('hidden');
     bus = MLT.createBus({ code: code, role: 'player' });
+    MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
+    MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
@@ -51,7 +63,16 @@
     $('#waitHi').textContent = "You're in, " + name + '!';
     sayHello();
     clearInterval(helloTimer);
-    helloTimer = setInterval(function () { if (!S) sayHello(); }, 5000);
+    var helloAttempts = 0, noticedSlow = false;
+    helloTimer = setInterval(function () {
+      if (S) return;
+      helloAttempts++;
+      sayHello();
+      if (!noticedSlow && helloAttempts >= 3) {
+        noticedSlow = true;
+        MLT.toast('Still trying to reach that room — double-check the code on the big screen');
+      }
+    }, 5000);
   }
 
   function sayHello() {
@@ -78,6 +99,15 @@
     if (MLT.handleAdvance(m, me.name)) return;
     if (MLT.handleLobbyPoll(m, function (v) { if (bus) bus.send(v); })) return;
     if (m.t === 'closed') { roomClosed(); return; }
+    if (m.t === 'roomfull') {
+      if (m.to === me.id) {
+        clearInterval(helloTimer);
+        if (bus) { bus.close(); bus = null; }
+        MLT.toast('Room is full (10/10) — try another room');
+        show('join');
+      }
+      return;
+    }
     if (m.t !== 'state') return;
     if (typeof m.seq === 'number' && m.seq <= lastSeq) return;
     lastSeq = m.seq;
@@ -171,15 +201,31 @@
     $('#vText').textContent = S.q;
     $('#vUnit').textContent = S.unit ? 'Answer in ' + S.unit : '';
 
+    /* "Have I already locked in?" has to be re-derived from server truth
+       (S.voted) too — myGuess resets to null on a page refresh mid-round,
+       which would otherwise show the fresh empty-input view for a round
+       we've already answered, and risk a different, unintended guess
+       silently overwriting the real one. We can't recover the exact value
+       we guessed (the state never leaks it mid-round), so on a blind
+       server-truth-only lock we show "locked in" but keep the field
+       disabled instead of guessing at a number to redisplay. */
+    var serverLocked = (S.voted || []).indexOf(me.id) >= 0;
+    var lockedAtAll = myGuess !== null || serverLocked;
     var voted = (S.voted || []).length;
     var locked = $('#gbLocked');
-    if (myGuess !== null) {
+    if (lockedAtAll) {
       locked.classList.remove('hidden');
-      locked.textContent = 'Locked in: ' + fmt(myGuess) + (S.unit ? ' ' + S.unit : '') + ' · ' + voted + '/' + S.players.length + ' locked in';
-      $('#vHint').textContent = 'You can still change your guess until the reveal.';
+      locked.textContent = (myGuess !== null
+        ? 'Locked in: ' + fmt(myGuess) + (S.unit ? ' ' + S.unit : '')
+        : 'Locked in') + ' · ' + voted + '/' + S.players.length + ' locked in';
+      $('#vHint').textContent = myGuess !== null
+        ? 'You can still change your guess until the reveal.'
+        : 'Already locked in — waiting on others.';
+      $('#gbGuess').disabled = myGuess === null;
     } else {
       locked.classList.add('hidden');
       $('#vHint').textContent = 'Type a number and lock it in. ' + voted + '/' + S.players.length + ' locked in.';
+      $('#gbGuess').disabled = false;
     }
 
     runClock();

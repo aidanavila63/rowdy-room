@@ -20,7 +20,17 @@
   $('#code').value = urlCode || me.code || '';
   $('#name').value = me.name || '';
   if (!me.name && MLT.qs('nm')) $('#name').value = MLT.qs('nm');
-  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) setTimeout(join, 30);
+  if (MLT.qs('auto') === '1' && urlCode && $('#name').value) {
+    setTimeout(join, 30);
+  } else {
+    /* Smooth the join flow: put the cursor straight into whichever field still
+       needs the player's attention — a QR scan (code prefilled) jumps right to
+       naming yourself, a cold visit (nothing prefilled) jumps right to the code. */
+    setTimeout(function () {
+      var f = $('#code').value ? $('#name') : $('#code');
+      if (f && document.activeElement !== f) f.focus();
+    }, 50);
+  }
   $('#myTruth').value = me.truth || '';
   $('#myLie').value = me.lie || '';
 
@@ -43,12 +53,23 @@
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
     bus.onStatus(function (s) { if (s === 'online') { sayHello(); maybeSendSubs(); } });
+    MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
+    MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
 
     show('wait');
     $('#waitHi').textContent = "You're in, " + name + '!';
     sayHello();
     clearInterval(helloTimer);
-    helloTimer = setInterval(function () { if (!S) sayHello(); }, 5000);
+    var helloAttempts = 0, noticedSlow = false;
+    helloTimer = setInterval(function () {
+      if (S) return;
+      helloAttempts++;
+      sayHello();
+      if (!noticedSlow && helloAttempts >= 3) {
+        noticedSlow = true;
+        MLT.toast('Still trying to reach that room — double-check the code on the big screen');
+      }
+    }, 5000);
   }
 
   function sayHello() {
@@ -98,6 +119,10 @@
     if (MLT.handleAdvance(m, me.name)) return;
     if (MLT.handleLobbyPoll(m, function (v) { if (bus) bus.send(v); })) return;
     if (m.t === 'closed') { roomClosed(); return; }
+    if (m.t === 'full' && m.to === me.id) {
+      MLT.toast('Room is full (10/10) — try another room');
+      return;
+    }
     if (m.t !== 'state') return;
     if (typeof m.seq === 'number' && m.seq <= lastSeq) return;
     lastSeq = m.seq;
@@ -292,24 +317,19 @@
     clearInterval(clockTimer);
     var sorted = S.players.slice().sort(function (a, b) { return b.pts - a.pts; });
 
-    var node = $('#podium');
-    node.innerHTML = '';
-    var heights = [150, 110, 84];
-    [1, 0, 2].forEach(function (rank) {
-      var p = sorted[rank];
-      var slot = el('div', { class: 'plinth' });
-      if (!p) { node.appendChild(slot); return; }
-      var idx = playerIndex(p.id);
-      var col = MLT.colorFor(idx);
-      slot.appendChild(el('div', { class: 'head' }, [
-        avatar(p.name, idx),
-        el('div', { class: 'nm', text: p.name + (p.id === me.id ? ' (you)' : '') }),
-        el('div', { class: 'sc', text: p.pts + (p.pts === 1 ? ' point' : ' points') })
-      ]));
-      var bar = el('div', { class: 'col', style: 'color:' + col }, [el('div', { class: 'rk', text: String(rank + 1) })]);
-      slot.appendChild(bar);
-      node.appendChild(slot);
-      setTimeout(function () { bar.style.height = heights[rank] + 'px'; }, 120 + rank * 160);
+    var podiumPlayers = sorted.map(function (p) {
+      return p.id === me.id ? Object.assign({}, p, { name: p.name + ' (you)' }) : p;
+    });
+    MLT.renderPodium($('#podium'), podiumPlayers, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' point' : ' points'); },
+      colorIdx: function (p) { return playerIndex(p.id); },
+      onWinnerRevealed: function () {
+        if (!confettied) {
+          confettied = true;
+          A.sfx('gameover');
+          MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(playerIndex(p.id)); }));
+        }
+      }
     });
 
     var lb = $('#lb');
@@ -335,12 +355,6 @@
         el('div', { class: 'd', text: aw.d })
       ]));
     });
-
-    if (!confettied) {
-      confettied = true;
-      A.sfx('gameover');
-      MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(playerIndex(p.id)); }));
-    }
   }
 
   /* ------------------------------------------------------------------ */
