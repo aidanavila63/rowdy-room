@@ -239,7 +239,8 @@
     'doodle-chain': '#3dff9e', 'speed-sketch': '#2bffe0', 'taboo-chain': '#ff3b7a',
     'fibbers-court': '#7b6bff', 'tier-list-live': '#ffb23f', alibi: '#4a8cff',
     breach: '#3dffc8', 'vault-run': '#e8b23f', wavelength: '#2da8ff',
-    hanabi: '#ff6fae', saboteur: '#e84a3f', balance: '#5ad1c5'
+    hanabi: '#ff6fae', saboteur: '#e84a3f', balance: '#5ad1c5',
+    'most-likely-to': '#e83dff'
   };
 
   /* The hub -> game "arcade row" transition. Clicking into a game slides

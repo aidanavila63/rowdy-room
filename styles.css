@@ -998,6 +998,7 @@ body.has-host .wrap { padding-bottom: 96px; }
 [data-game="hanabi"]            { --game-accent: #ff6fae; }
 [data-game="saboteur"]          { --game-accent: #e84a3f; }
 [data-game="balance"]           { --game-accent: #5ad1c5; }
+[data-game="most-likely-to"]    { --game-accent: #e83dff; }
 
 /* ---- connection buffering strip ----
    a brief network hiccup or a host resyncing state used to just leave the
