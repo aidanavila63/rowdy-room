@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en" data-game="vault-run">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rowdy Room — Vault Run</title>
+<meta name="description" content="Rowdy Room: Vault Run — a push-your-luck heist. Clear a round, then go All In for a bigger harder round or Walk away with what you've banked.">
+<meta name="theme-color" content="#05040e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💰</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .brc-hud { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .brc-strikes { font-size: 18px; letter-spacing: 4px; }
+  .brc-strikes i { opacity: 0.25; }
+  .brc-strikes i.lit { opacity: 1; }
+  .brc-rulebig {
+    font-size: clamp(18px, 4.6vw, 24px); font-weight: 700; line-height: 1.4;
+    text-align: center; margin: 10px 0 14px; color: var(--ink);
+  }
+  .brc-codebig {
+    font-family: var(--mono); font-weight: 800; letter-spacing: 0.3em;
+    font-size: clamp(34px, 11vw, 52px); text-align: center; margin: 10px 0;
+  }
+  .brc-symbolsbig { display: flex; justify-content: center; gap: 14px; margin: 10px 0 14px; }
+  .brc-symbolsbig span { font-size: clamp(36px, 10vw, 52px); }
+  .brc-wirerow { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+  .brc-wire {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink);
+    font-family: var(--sans); font-size: 14px; font-weight: 700; text-transform: capitalize;
+  }
+  .brc-wire .swatch { width: 34px; height: 14px; border-radius: 3px; flex: none; }
+  .brc-wire .idx { font-family: var(--mono); color: var(--dimmer); font-size: 12px; width: 1.6em; }
+  .brc-wire:active { transform: scale(0.98); }
+  .brc-dials { display: flex; justify-content: center; gap: 16px; margin: 14px 0; }
+  .brc-dial {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px 10px;
+    background: rgba(255,255,255,0.03); min-width: 76px;
+  }
+  .brc-dial .sym { font-size: 38px; }
+  .brc-dial .lbl { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--dimmer); text-transform: uppercase; }
+  .brc-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 260px; margin: 12px auto; }
+  .brc-keypad button {
+    font-family: var(--mono); font-size: 22px; font-weight: 700; padding: 16px 0; border-radius: 8px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink);
+  }
+  .brc-keypad button:active { transform: scale(0.96); }
+  .brc-entry {
+    font-family: var(--mono); font-weight: 800; letter-spacing: 0.4em; text-align: center;
+    font-size: clamp(28px, 9vw, 38px); margin: 6px 0 10px; min-height: 1.3em;
+  }
+  .brc-rolebadge {
+    display: inline-block; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em;
+    text-transform: uppercase; padding: 4px 10px; border-radius: 999px; margin-bottom: 8px;
+  }
+  .brc-rolebadge.clue { color: var(--gold); border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line)); }
+  .brc-rolebadge.action { color: var(--cyan); border: 1px solid color-mix(in srgb, var(--cyan) 45%, var(--line)); }
+  .brc-specrow { display: flex; justify-content: center; gap: 22px; margin: 10px 0; flex-wrap: wrap; }
+  .brc-specrow .who { text-align: center; }
+  .brc-specrow .who .lbl { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--dimmer); text-transform: uppercase; }
+  .brc-specrow .who .nm { font-weight: 800; font-size: 16px; margin-top: 2px; }
+
+  .vr-guard {
+    text-align: center; font-weight: 800; color: var(--magenta); border: 2px solid var(--magenta);
+    border-radius: 10px; padding: 10px; margin: 8px 0; background: rgba(255,45,149,0.08);
+  }
+  .vr-choicebig { text-align: center; font-weight: 800; font-size: clamp(22px, 5vw, 30px); margin: 4px 0; }
+  .vr-choicescore { text-align: center; font-family: var(--mono); font-size: 18px; color: var(--gold); margin-bottom: 4px; }
+  .vr-choicetotal { text-align: center; font-size: 13px; color: var(--dim); margin-bottom: 14px; }
+  .vr-nexttier { border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; }
+  .vr-nexttier .lbl { font-weight: 800; font-size: 15px; color: var(--cyan); }
+  .vr-nexttier .detail { font-size: 12.5px; color: var(--dim); margin-top: 2px; }
+
+  .vr-laserrow { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+  .vr-laser {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink);
+    font-family: var(--sans); font-size: 14px; font-weight: 700; text-transform: capitalize;
+  }
+  .vr-laser .swatch { width: 34px; height: 14px; border-radius: 3px; flex: none; box-shadow: 0 0 8px currentColor; }
+  .vr-laser .idx { font-family: var(--mono); color: var(--dimmer); font-size: 12px; width: 1.6em; text-transform: none; }
+  .vr-laser .lvl { margin-left: auto; font-size: 11px; letter-spacing: 1px; color: var(--dimmer); }
+  .vr-laser:active { transform: scale(0.98); }
+  .vr-platerow { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 10px; margin: 12px 0; }
+  .vr-plate {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 10px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink);
+  }
+  .vr-plate .w { font-family: var(--mono); font-weight: 800; font-size: 22px; }
+  .vr-plate .ord { font-family: var(--mono); font-size: 10.5px; color: var(--lime); }
+  .vr-plate.used { border-color: color-mix(in srgb, var(--lime) 45%, var(--line)); opacity: 0.6; }
+  .vr-plate:active { transform: scale(0.96); }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// VAULT RUN</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= JOIN ================= -->
+  <section id="join" class="screen">
+    <div class="card stack hot">
+      <div class="kicker">Insert coin</div>
+      <h1>Join the crew</h1>
+      <p>Grab the 4-character room code off the big screen.</p>
+      <div>
+        <label class="field" for="code">Room code</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="ABCD"
+               style="text-transform:uppercase;letter-spacing:.4em;font-size:28px;font-weight:700;text-align:center;font-family:var(--mono)">
+      </div>
+      <div>
+        <label class="field" for="name">Your name</label>
+        <input type="text" id="name" maxlength="18" autocomplete="off" placeholder="e.g. Aidan">
+      </div>
+      <button class="big" id="btnJoin">Join</button>
+      <p class="tiny">Hosting instead? <a href="present.html">Open the presenter screen</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= WAIT (lobby + spectator) ================= -->
+  <section id="wait" class="screen hidden">
+    <div class="card stack hot">
+      <img class="lobby-banner" src="/assets/banners/vault-run.webp" alt="">
+      <div class="kicker" id="waitKicker">Lobby</div>
+      <h1 id="waitHi">You're in!</h1>
+      <p class="tiny" id="waitMsg">Waiting for the host to start…</p>
+      <div class="players hidden" id="waitPlayers"></div>
+      <div class="hidden" id="specBox">
+        <div class="brc-hud">
+          <span class="qbanner" id="specProgress">Puzzle 1 / 6</span>
+          <span class="brc-strikes" id="specStrikes"></span>
+        </div>
+        <p class="brc-rulebig" id="specPuzzleName">—</p>
+        <div class="brc-specrow">
+          <div class="who"><div class="lbl">🗝️ Rulebook</div><div class="nm" id="specClue">—</div></div>
+          <div class="who"><div class="lbl">🛠️ Panel</div><div class="nm" id="specAction">—</div></div>
+        </div>
+        <p class="tiny" style="text-align:center">You're spectating this one — give them a hand out loud if you've got ideas.</p>
+      </div>
+    </div>
+    <div class="card">
+      <button class="ghost" id="btnLeave">Leave game</button>
+    </div>
+  </section>
+
+  <!-- ================= CLUE (has the rulebook) ================= -->
+  <section id="clue" class="screen hidden">
+    <div class="card stack hot">
+      <div class="brc-hud">
+        <span class="qbanner" id="clueProgress">Puzzle 1 / 6</span>
+        <span class="brc-strikes" id="clueStrikes"></span>
+      </div>
+      <span class="brc-rolebadge clue">🗝️ You have the rulebook</span>
+      <p class="tiny" id="clueHint">Don't show this screen to anyone else — just tell them what to do, out loud.</p>
+      <p class="vr-guard hidden" id="clueGuard">🚨 Guard walking by — hold your breath!</p>
+      <div id="clueBody"></div>
+    </div>
+  </section>
+
+  <!-- ================= ACTION (hands on the panel) ================= -->
+  <section id="action" class="screen hidden">
+    <div class="card stack hot">
+      <div class="brc-hud">
+        <span class="qbanner" id="actionProgress">Puzzle 1 / 6</span>
+        <span class="brc-strikes" id="actionStrikes"></span>
+      </div>
+      <span class="brc-rolebadge action">🛠️ You have the panel</span>
+      <p class="tiny" id="actionHint">You can't see the rules — listen to whoever has the rulebook.</p>
+      <p class="vr-guard hidden" id="actionGuard">🚨 Guard walking by — hold your breath!</p>
+      <div id="actionBody"></div>
+    </div>
+  </section>
+
+  <!-- ================= CHOICE (All In or Walk) ================= -->
+  <section id="choice" class="screen hidden">
+    <div class="card stack hot">
+      <div class="vr-choicebig" id="choiceRound">Round 1 cleared!</div>
+      <div class="vr-choicescore" id="choiceScore">+0 pts this round</div>
+      <div class="vr-choicetotal" id="choiceTotal">0 pts total</div>
+      <div class="vr-nexttier">
+        <div class="lbl">Next up: <span id="nextTierLabel">—</span></div>
+        <div class="detail" id="nextTierDetail">—</div>
+      </div>
+      <p class="tiny" style="text-align:center;margin-top:10px">The host (or whoever's holding the remote) decides: All In for a bigger, harder round, or Walk and bank it.</p>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/vault-run-final.webp" alt="">
+      <div class="kicker">Run report</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center"></p>
+    </div>
+    <div class="card stack">
+      <div class="kicker">How it went</div>
+      <div id="recap"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="hostbar hidden" id="hostBar">
+  <span class="hlbl">Host</span>
+  <div class="row tight grow" id="hostBtns"></div>
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/breach-puzzles.js"></script>
+<script src="/vr-maps.js"></script>
+<script src="/vr-leaderboard.js"></script>
+<script src="/vr-player.js"></script>
+</body>
+</html>

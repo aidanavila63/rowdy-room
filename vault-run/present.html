@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en" data-game="vault-run">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter · Vault Run · Rowdy Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💰</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .brc-rolerow { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 10px 0 14px; }
+  .brc-rolecard {
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 16px; text-align: center;
+    background: rgba(255,255,255,0.03); min-width: 140px;
+  }
+  .brc-rolecard .lbl { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dimmer); }
+  .brc-rolecard.clue { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+  .brc-rolecard.action { border-color: color-mix(in srgb, var(--cyan) 45%, var(--line)); }
+  .brc-rolecard .nm { font-weight: 800; font-size: 17px; margin-top: 2px; }
+  .brc-stakes { display: flex; justify-content: center; gap: 22px; margin-bottom: 8px; }
+  .brc-strikes { font-size: 20px; letter-spacing: 4px; }
+  .brc-strikes i { opacity: 0.25; }
+  .brc-strikes i.lit { opacity: 1; }
+  .brc-puzzlename { text-align: center; font-weight: 800; font-size: clamp(18px, 2.6vw, 24px); margin-bottom: 2px; }
+
+  .vr-guard {
+    text-align: center; font-weight: 800; color: var(--magenta); border: 2px solid var(--magenta);
+    border-radius: 10px; padding: 10px; margin: 10px 0; background: rgba(255,45,149,0.08);
+  }
+  .vr-scorepill {
+    display: inline-block; font-family: var(--mono); font-size: 13px; color: var(--gold);
+    border: 1px solid color-mix(in srgb, var(--gold) 40%, var(--line)); border-radius: 999px;
+    padding: 3px 12px; margin: 0 auto 10px; text-align: center;
+  }
+  .vr-scorewrap { text-align: center; }
+  .vr-choicecard { text-align: center; }
+  .vr-choicebig { font-weight: 800; font-size: clamp(26px, 5vw, 36px); margin: 4px 0; }
+  .vr-choicescore { font-family: var(--mono); font-size: 22px; color: var(--gold); margin-bottom: 2px; }
+  .vr-choicetotal { font-size: 14px; color: var(--dim); margin-bottom: 18px; }
+  .vr-choicebtns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .vr-choicebtns button { min-width: 180px; }
+  .vr-nexttier { border: 1px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; margin: 14px auto 0; max-width: 360px; }
+  .vr-nexttier .lbl { font-weight: 800; font-size: 16px; color: var(--cyan); }
+  .vr-nexttier .detail { font-size: 13px; color: var(--dim); margin-top: 2px; }
+  .qitem-win { border-left: 3px solid var(--gold); background: rgba(255,210,63,0.06); }
+  .vr-mapbadge {
+    display: inline-block; font-family: var(--mono); font-size: 13px; font-weight: 700;
+    border: 1px solid color-mix(in srgb, var(--cyan) 40%, var(--line)); color: var(--cyan);
+    border-radius: 999px; padding: 4px 14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// VAULT RUN · PRESENTER</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnMusic" title="Background music">♪ Music</button>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= START ================= -->
+  <section id="start" class="screen">
+    <div class="card stack hot" style="text-align:center">
+      <div class="kicker">Presenter</div>
+      <h1>Vault Run</h1>
+      <p style="max-width:48ch;margin:6px auto 14px">A push-your-luck heist across 5 locations — laser grids, pressure plates, wires, dials and keypads. Clear a round and the crew chooses: go <strong>All In</strong> for a bigger, harder round in a freshly drawn heist location, or <strong>Walk</strong> and bank what you've got. A score only counts once you've walked.</p>
+      <button class="big" id="btnCreate">Create new room</button>
+      <button class="ghost hidden" id="btnResume">Resume last room</button>
+      <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby" class="screen">
+    <div class="card codebox stack hot">
+      <img class="lobby-banner" src="/assets/banners/vault-run.webp" alt="">
+      <div class="kicker">Join at</div>
+      <div class="joinurl" id="joinUrl">—</div>
+      <div class="kicker" style="margin-top:10px">Room code</div>
+      <div class="codetiles" id="codeText"></div>
+      <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <h2>Crew <span class="muted" id="pcount">(0)</span></h2>
+      </div>
+      <div class="players" id="lobbyPlayers"></div>
+      <p class="tiny" id="lobbyHint">Waiting for the crew to join… you need at least 2.</p>
+      <div>
+        <label class="field" for="crewName">Crew name (for the leaderboard)</label>
+        <input type="text" id="crewName" maxlength="24" autocomplete="off" placeholder="e.g. The Night Owls">
+      </div>
+      <div class="row tight" id="hostPick">
+        <span class="kicker">Host remote</span>
+        <div class="row tight grow" id="hostPickBtns"></div>
+      </div>
+      <p class="tiny" id="hostPickHint"></p>
+      <button class="big" id="btnStart" disabled>Start the run</button>
+      <p class="tiny">Round 1 is always the same — four puzzles, no guards. Every time you go All In afterward, it gets harder: more puzzles, less time, and after the 2nd All In, guards start patrolling. A new heist location is drawn for round 1 and after every All In — no repeats until all 5 have come up, and never the same one twice in a row.</p>
+      <div class="row tight" id="mapRoster" style="flex-wrap:wrap;margin-top:4px"></div>
+    </div>
+
+    <div class="card stack" id="leaderboardBox"></div>
+  </section>
+
+  <!-- ================= ROUND ================= -->
+  <section id="round" class="screen hidden">
+    <div class="card stack">
+      <div class="row between">
+        <span class="vr-mapbadge" id="mapBadge">🏦 The Bank Vault</span>
+        <div class="count" id="clock">05:00</div>
+      </div>
+      <div class="row between">
+        <span class="qbanner" id="roundProgress">Round 1 · Puzzle 1 / 4</span>
+      </div>
+      <div class="vr-scorewrap"><span class="vr-scorepill" id="scorePill">0 pts banked so far</span></div>
+      <div class="brc-stakes">
+        <span class="brc-strikes" id="strikesDisplay"></span>
+      </div>
+      <div class="brc-puzzlename" id="puzzleName">—</div>
+      <p class="vr-guard hidden" id="guardOverlay">🚨 Guards patrolling — the room has to hold still for a few seconds!</p>
+      <div class="brc-rolerow">
+        <div class="brc-rolecard clue">
+          <div class="lbl">🗝️ Has the rulebook</div>
+          <div class="nm" id="clueName">—</div>
+        </div>
+        <div class="brc-rolecard action">
+          <div class="lbl">🛠️ Hands on the panel</div>
+          <div class="nm" id="actionName">—</div>
+        </div>
+      </div>
+      <p class="tiny" style="text-align:center">Talk it through — only one of them can see the panel, only the other has the rules.</p>
+    </div>
+  </section>
+
+  <!-- ================= CHOICE (All In or Walk) ================= -->
+  <section id="choice" class="screen hidden">
+    <div class="card stack hot vr-choicecard">
+      <div class="kicker" id="choiceRound">Round 1 cleared!</div>
+      <div class="vr-choicescore" id="choiceScore">+0 pts</div>
+      <div class="vr-choicetotal" id="choiceTotal">0 pts total</div>
+      <div class="vr-choicebtns">
+        <button class="ghost" id="btnWalk">💰 Walk away</button>
+        <button class="big" id="btnAllIn">🔥 All In →</button>
+      </div>
+      <div class="vr-nexttier">
+        <div class="lbl">Next up: <span id="nextTierLabel">—</span></div>
+        <div class="detail" id="nextTierDetail">—</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/vault-run-final.webp" alt="">
+      <div class="kicker" id="finalKicker">Run report</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center;max-width:46ch;margin:0 auto 10px"></p>
+    </div>
+
+    <div class="card stack">
+      <div class="kicker">How it went</div>
+      <div id="recap"></div>
+    </div>
+
+    <div class="card stack" id="finalLeaderboardBox"></div>
+
+    <div class="card">
+      <div class="row tight">
+        <button id="btnAgain">Run it back</button>
+        <button class="ghost" id="btnHome">New room</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/celebrations.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/breach-puzzles.js"></script>
+<script src="/vr-maps.js"></script>
+<script src="/vr-leaderboard.js"></script>
+<script src="/vr-presenter.js"></script>
+</body>
+</html>
