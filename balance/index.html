@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en" data-game="balance">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rowdy Room — Tower of Balance</title>
+<meta name="description" content="Rowdy Room: Tower of Balance — tilt your phone with your team to keep your ball on track, race the other team's tower to the target.">
+<meta name="theme-color" content="#05040e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤹</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .bal-track {
+    position: relative; height: 30px; border-radius: 999px; margin: 12px 0 16px;
+    background: linear-gradient(90deg, rgba(255,45,95,0.35), rgba(255,255,255,0.04) 10%, rgba(255,255,255,0.04) 90%, rgba(255,45,95,0.35));
+    border: 1px solid var(--line);
+  }
+  .bal-zone {
+    position: absolute; top: -4px; bottom: -4px; border-radius: 8px;
+    background: rgba(182,255,59,0.18); border: 2px solid var(--lime); transition: left 0.1s linear, width 0.1s linear;
+  }
+  .bal-zone.holding { background: rgba(182,255,59,0.4); box-shadow: 0 0 16px rgba(182,255,59,0.6); }
+  .bal-ball {
+    position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--ink); border: 3px solid var(--cyan); transform: translate(-50%, -50%);
+    box-shadow: 0 0 14px rgba(34,230,255,0.6); transition: left 0.1s linear;
+  }
+  .bal-stakes { display: flex; justify-content: center; gap: 16px; margin-bottom: 6px; flex-wrap: wrap; font-size: 12.5px; }
+  .bal-drops i { opacity: 0.25; font-size: 16px; font-style: normal; }
+  .bal-drops i.lit { opacity: 1; }
+  .bal-buttonrow { display: flex; gap: 14px; justify-content: center; margin: 16px 0 8px; }
+  .bal-buttonrow button {
+    font-family: var(--sans); font-weight: 800; font-size: 28px; padding: 24px 0; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.03); color: var(--ink); flex: 1; max-width: 160px;
+    touch-action: none; user-select: none;
+  }
+  .bal-buttonrow button:active { transform: scale(0.96); border-color: var(--cyan); }
+  .bal-calibrate { text-align: center; }
+  .bal-calibrate button { margin: 6px auto; display: block; }
+
+  .bal-teambanner { text-align: center; font-weight: 800; font-size: 20px; margin-bottom: 4px; }
+  .bal-teambanner.team-A { color: var(--cyan); }
+  .bal-teambanner.team-B { color: var(--magenta); }
+  .bal-theirs { text-align: center; font-size: 12.5px; color: var(--dim); margin-bottom: 8px; }
+  .chip.team-A { border-color: var(--cyan); color: var(--cyan); }
+  .chip.team-B { border-color: var(--magenta); color: var(--magenta); }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// TOWER OF BALANCE</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= JOIN ================= -->
+  <section id="join" class="screen">
+    <div class="card stack hot">
+      <div class="kicker">Insert coin</div>
+      <h1>Join the room</h1>
+      <p>Grab the 4-character room code off the big screen.</p>
+      <div>
+        <label class="field" for="code">Room code</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="ABCD"
+               style="text-transform:uppercase;letter-spacing:.4em;font-size:28px;font-weight:700;text-align:center;font-family:var(--mono)">
+      </div>
+      <div>
+        <label class="field" for="name">Your name</label>
+        <input type="text" id="name" maxlength="18" autocomplete="off" placeholder="e.g. Aidan">
+      </div>
+      <button class="big" id="btnJoin">Join</button>
+      <p class="tiny">Hosting instead? <a href="present.html">Open the presenter screen</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= WAIT (lobby) ================= -->
+  <section id="wait" class="screen hidden">
+    <div class="card stack hot">
+      <img class="lobby-banner" src="/assets/banners/balance.webp" alt="">
+      <div class="kicker">Lobby</div>
+      <h1 id="waitHi">You're in!</h1>
+      <p class="tiny" id="waitMsg">Waiting for the host to start…</p>
+      <div class="players" id="waitPlayers"></div>
+    </div>
+    <div class="card">
+      <button class="ghost" id="btnLeave">Leave game</button>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" class="screen hidden">
+    <div class="card stack hot">
+      <div class="bal-teambanner" id="teamBanner">Team —</div>
+      <div class="bal-stakes">
+        <span>✅ <b id="bankedCount">0 / 5</b></span>
+        <span class="bal-drops" id="dropsDisplay"></span>
+      </div>
+      <div class="bal-track">
+        <div class="bal-zone" id="zoneMark" style="left:50%;width:12%"></div>
+        <div class="bal-ball" id="ballDot" style="left:50%"></div>
+      </div>
+      <p class="bal-theirs" id="theirBanked">Team B: 0 / 5</p>
+
+      <div class="bal-calibrate" id="calibrateBox">
+        <p class="tiny">Tilt your phone to help steer your team's ball — or use buttons if sensors aren't your thing.</p>
+        <button class="big" id="btnEnableSensor">📱 Use phone tilt</button>
+        <button class="ghost" id="btnUseButtons">Use buttons instead</button>
+      </div>
+
+      <div class="hidden" id="sensorBox">
+        <p class="tiny" style="text-align:center">Tilt left or right from however you're holding it now — that's your zero.</p>
+      </div>
+
+      <div class="hidden" id="buttonBox">
+        <div class="bal-buttonrow">
+          <button id="btnTiltLeft">⬅</button>
+          <button id="btnTiltRight">➡</button>
+        </div>
+        <p class="tiny" style="text-align:center">Hold to tilt that way, let go to level out.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/balance-final.webp" alt="">
+      <div class="kicker">Race over</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center"></p>
+    </div>
+    <div class="card stack">
+      <div class="kicker">Final teams</div>
+      <div id="finalTeams"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="hostbar hidden" id="hostBar">
+  <span class="hlbl">Host</span>
+  <div class="row tight grow" id="hostBtns"></div>
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/bal-core.js"></script>
+<script src="/bal-player.js"></script>
+</body>
+</html>

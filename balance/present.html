@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en" data-game="balance">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter · Tower of Balance · Rowdy Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤹</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .bal-track {
+    position: relative; height: 34px; border-radius: 999px; margin: 14px 0 18px;
+    background: linear-gradient(90deg, rgba(255,45,95,0.35), rgba(255,255,255,0.04) 10%, rgba(255,255,255,0.04) 90%, rgba(255,45,95,0.35));
+    border: 1px solid var(--line); overflow: visible;
+  }
+  .bal-zone {
+    position: absolute; top: -4px; bottom: -4px; border-radius: 8px;
+    background: rgba(182,255,59,0.18); border: 2px solid var(--lime); transition: left 0.1s linear, width 0.1s linear;
+  }
+  .bal-zone.holding { background: rgba(182,255,59,0.4); box-shadow: 0 0 18px rgba(182,255,59,0.6); }
+  .bal-ball {
+    position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--ink); border: 3px solid var(--cyan); transform: translate(-50%, -50%);
+    box-shadow: 0 0 16px rgba(34,230,255,0.6); transition: left 0.1s linear;
+  }
+  .bal-stakes { display: flex; justify-content: center; gap: 22px; margin-bottom: 8px; flex-wrap: wrap; }
+  .bal-drops i { opacity: 0.25; font-size: 18px; font-style: normal; }
+  .bal-drops i.lit { opacity: 1; }
+
+  .bal-split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .bal-split { grid-template-columns: 1fr; } }
+  .bal-teampanel { border: 1px solid var(--line); border-radius: 12px; padding: 12px; transition: box-shadow 0.2s, border-color 0.2s; }
+  .bal-teampanel.team-A { border-top: 3px solid var(--cyan); }
+  .bal-teampanel.team-B { border-top: 3px solid var(--magenta); }
+  .bal-teampanel.leading { box-shadow: 0 0 20px rgba(182,255,59,0.25); }
+  .bal-teamhead { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; font-size: 16px; margin-bottom: 2px; }
+  .bal-teamhead .team-A-label { color: var(--cyan); }
+  .bal-teamhead .team-B-label { color: var(--magenta); }
+
+  .team-chip.team-A { border-color: var(--cyan); color: var(--cyan); }
+  .team-chip.team-B { border-color: var(--magenta); color: var(--magenta); }
+  .team-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .team-col h4 { margin: 0 0 6px; font-size: 13px; }
+  .team-col.team-A h4 { color: var(--cyan); }
+  .team-col.team-B h4 { color: var(--magenta); }
+  .team-col .players { min-height: 40px; }
+  .qitem-win { border-left: 3px solid var(--gold); background: rgba(255,210,63,0.08); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// TOWER OF BALANCE · PRESENTER</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnMusic" title="Background music">♪ Music</button>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= START ================= -->
+  <section id="start" class="screen">
+    <div class="card stack hot" style="text-align:center">
+      <div class="kicker">Presenter</div>
+      <h1>Tower of Balance</h1>
+      <p style="max-width:48ch;margin:6px auto 14px">Two teams, two beams, split screen. Each team tilts their own phones to steer their own ball into target zones — first team to bank enough checkpoints wins the race.</p>
+      <button class="big" id="btnCreate">Create new room</button>
+      <button class="ghost hidden" id="btnResume">Resume last room</button>
+      <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby" class="screen">
+    <div class="card codebox stack hot">
+      <img class="lobby-banner" src="/assets/banners/balance.webp" alt="">
+      <div class="kicker">Join at</div>
+      <div class="joinurl" id="joinUrl">—</div>
+      <div class="kicker" style="margin-top:10px">Room code</div>
+      <div class="codetiles" id="codeText"></div>
+      <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <h2>Players <span class="muted" id="pcount">(0)</span></h2>
+        <button class="ghost mini" id="btnSettings">Settings</button>
+      </div>
+      <p class="tiny">Tap a player to sort them: Unassigned → Team A → Team B → Unassigned.</p>
+      <div class="kicker" style="margin-top:4px">Unassigned</div>
+      <div class="players" id="unassignedPlayers"></div>
+      <div class="team-cols">
+        <div class="team-col team-A">
+          <h4>Team A <span id="teamACount">(0 / 5)</span></h4>
+          <div class="players" id="teamAPlayers"></div>
+        </div>
+        <div class="team-col team-B">
+          <h4>Team B <span id="teamBCount">(0 / 5)</span></h4>
+          <div class="players" id="teamBPlayers"></div>
+        </div>
+      </div>
+      <div class="row tight" style="margin-top:8px">
+        <button class="ghost mini" id="btnAutoSplit">🎲 Auto-split teams</button>
+      </div>
+      <p class="tiny" id="lobbyHint" style="margin-top:8px">Waiting for people to join…</p>
+      <div class="row tight" id="hostPick">
+        <span class="kicker">Host remote</span>
+        <div class="row tight grow" id="hostPickBtns"></div>
+      </div>
+      <p class="tiny" id="hostPickHint"></p>
+      <button class="big" id="btnStart" disabled>Start game</button>
+    </div>
+
+    <div class="card stack hidden" id="settings">
+      <h3>Game settings</h3>
+      <div class="row">
+        <div class="grow">
+          <label class="field" for="targetCount">Checkpoints to win the race</label>
+          <select id="targetCount">
+            <option value="3">3 — short</option>
+            <option value="5" selected>5 — standard</option>
+            <option value="7">7 — long</option>
+          </select>
+        </div>
+      </div>
+      <p class="tiny">Each team's phones tilt (sensor, or hold-to-tilt buttons) and their own average tips their own beam. Guide the ball into each glowing zone and hold it there for a beat to bank a checkpoint. A drop just resets that team's ball — it doesn't end the race. First team to the checkpoint target wins.</p>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" class="screen hidden">
+    <div class="bal-split">
+      <div class="bal-teampanel team-A" id="teamALead">
+        <div class="bal-teamhead"><span class="team-A-label">Team A</span><span class="tiny">✅ <b id="bankedA">0 / 5</b></span></div>
+        <div class="bal-track">
+          <div class="bal-zone" id="zoneMarkA" style="left:50%;width:12%"></div>
+          <div class="bal-ball" id="ballDotA" style="left:50%"></div>
+        </div>
+        <div class="players" id="teamPlayersA"></div>
+      </div>
+      <div class="bal-teampanel team-B" id="teamBLead">
+        <div class="bal-teamhead"><span class="team-B-label">Team B</span><span class="tiny">✅ <b id="bankedB">0 / 5</b></span></div>
+        <div class="bal-track">
+          <div class="bal-zone" id="zoneMarkB" style="left:50%;width:12%"></div>
+          <div class="bal-ball" id="ballDotB" style="left:50%"></div>
+        </div>
+        <div class="players" id="teamPlayersB"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/balance-final.webp" alt="">
+      <div class="kicker">Race over</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center;max-width:46ch;margin:0 auto 10px"></p>
+    </div>
+
+    <div class="card stack">
+      <div class="kicker">Final standings</div>
+      <div id="finalTeams"></div>
+    </div>
+
+    <div class="card">
+      <div class="row tight">
+        <button id="btnAgain">Run it back</button>
+        <button class="ghost" id="btnHome">New room</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/celebrations.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/bal-core.js"></script>
+<script src="/bal-presenter.js"></script>
+</body>
+</html>
