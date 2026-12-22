@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-game="hanabi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rowdy Room — Hanabi Night</title>
-<meta name="description" content="Rowdy Room: Hanabi Night — everyone can see everyone else's hand except their own. Hint, play blind, and build the fireworks together.">
+<meta name="description" content="Rowdy Room: Hanabi Night — a Headbandz-style guessing game. Describe the item on someone else's turn, then race the clock on your own.">
 <meta name="theme-color" content="#05040e">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎆</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,43 +12,16 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <style>
-  .hnb-stackrow { display: flex; justify-content: center; gap: 10px; margin: 8px 0 12px; flex-wrap: wrap; }
-  .hnb-stackcol { text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 44px; background: rgba(255,255,255,0.03); }
-  .hnb-dot { font-size: 17px; }
-  .hnb-stacknum { font-family: var(--mono); font-weight: 800; font-size: 17px; margin-top: 2px; }
-  .hnb-stakes { display: flex; justify-content: center; gap: 16px; margin-bottom: 6px; flex-wrap: wrap; font-size: 12.5px; }
-  .hnb-strikes { font-size: 17px; letter-spacing: 3px; }
-  .hnb-strikes i { opacity: 0.25; font-style: normal; }
-  .hnb-strikes i.lit { opacity: 1; color: var(--magenta); }
-  .hnb-turnbanner { text-align: center; font-weight: 800; font-size: clamp(16px, 4.6vw, 20px); margin: 4px 0 8px;
-    border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: rgba(255,255,255,0.03); }
-  .hnb-turnbanner.mine { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 14px rgba(182,255,59,0.25); }
-  .hnb-lastaction { text-align: center; font-size: 12.5px; color: var(--dim); min-height: 1.4em; margin-bottom: 6px; }
-  .hnb-finalturns { text-align: center; font-size: 12px; color: var(--gold); margin-bottom: 6px; }
-
-  .hnb-card { display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
-    width: 44px; height: 58px; border: 2px solid var(--line); border-radius: 8px; background: rgba(255,255,255,0.03);
-    font-family: var(--mono); gap: 2px; color: var(--ink); }
-  .hnb-card.empty { opacity: 0.25; border-style: dashed; }
-  .hnb-card.mine[disabled] { opacity: 0.55; }
-  .hnb-card.armed { border-color: var(--lime); box-shadow: 0 0 12px rgba(182,255,59,0.35); }
-  .hnb-cardline { font-size: 16px; }
-  .hnb-cardnum { font-weight: 800; font-size: 15px; }
-
-  .hnb-myhand { display: flex; justify-content: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
-  .hnb-otherrow { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px;
-    background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 6px; }
-  .hnb-otherrow.turn { border-color: var(--gold); box-shadow: 0 0 12px rgba(255,210,63,0.2); }
-  .hnb-otherrow.pickable { cursor: pointer; }
-  .hnb-otherrow.pickable:active { transform: scale(0.99); }
-  .hnb-otherrow.picked { border-color: var(--cyan); box-shadow: 0 0 14px rgba(34,230,255,0.3); }
-
-  .hnb-actionpanel { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-  .hnb-modebtns { display: flex; gap: 8px; }
-  .hnb-modebtns button { flex: 1; }
-  .hnb-modebtns button.active { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 12px rgba(34,230,255,0.25); }
-  .hnb-modehint { text-align: center; font-size: 12.5px; color: var(--dim); margin: 8px 0; }
-  .hnb-hintvalues { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .hnb-clockbig { text-align: center; font-family: var(--mono); font-weight: 800; font-size: clamp(48px, 16vw, 90px); margin: 10px 0; }
+  .hnb-clocklbl { text-align: center; font-size: 13px; color: var(--dim); margin-bottom: 10px; }
+  .hnb-clockbtns { display: flex; gap: 10px; margin-top: 12px; }
+  .hnb-clockbtns button { flex: 1; }
+  .hnb-clueforname { text-align: center; font-size: 15px; color: var(--dim); margin-bottom: 6px; }
+  .hnb-clueitem { text-align: center; font-weight: 800; font-size: clamp(32px, 10vw, 54px); line-height: 1.1;
+    border: 2px solid var(--gold); border-radius: 14px; padding: 20px 14px; margin: 8px 0 14px; background: rgba(255,210,63,0.06); }
+  .hnb-cluehint { text-align: center; font-size: 12.5px; color: var(--dim); }
+  .hnb-endline { text-align: center; font-size: clamp(16px, 4.5vw, 22px); font-weight: 800; margin: 10px 0; }
+  .hnb-endline b { color: var(--cyan); }
 </style>
 </head>
 <body>
@@ -96,36 +69,38 @@
     </div>
   </section>
 
-  <!-- ================= GAME ================= -->
-  <section id="game" class="screen hidden">
+  <!-- ================= TURN ================= -->
+  <section id="turn" class="screen hidden">
     <div class="card stack hot">
-      <div class="hnb-stackrow" id="stackRow"></div>
-      <div class="hnb-stakes">
-        <span>💡 <b id="hintTokens">8 / 8</b></span>
-        <span class="hnb-strikes" id="strikesDisplay"></span>
-        <span>🂠 <b id="deckCount">0</b></span>
+      <div class="row between">
+        <span class="qbanner" id="turnProgress">Turn 1 / 8</span>
       </div>
-      <div class="hnb-turnbanner" id="turnBanner">—</div>
-      <div class="hnb-lastaction" id="lastAction"></div>
-      <div class="hnb-finalturns hidden" id="finalTurnsNote"></div>
+      <div class="count" id="clock" style="text-align:center;margin:2px 0 6px"></div>
 
-      <div class="kicker">Your hand (hidden from you)</div>
-      <div class="hnb-myhand" id="myHand"></div>
-
-      <div class="hnb-actionpanel hidden" id="actionPanel">
-        <div class="hnb-modebtns">
-          <button class="ghost mini" id="btnModePlay">🔥 Play</button>
-          <button class="ghost mini" id="btnModeDiscard">🗑 Discard</button>
-          <button class="ghost mini" id="btnModeHint">💡 Hint</button>
+      <div class="hidden" id="clockPanel">
+        <p class="hnb-clocklbl">You're on the clock — get the room describing!</p>
+        <div class="hnb-clockbig" id="turnScore">0</div>
+        <p class="hnb-clocklbl" style="margin:-4px 0 4px">correct this turn</p>
+        <div class="hnb-clockbtns">
+          <button class="ghost mini" id="btnPass">Pass ⏭</button>
+          <button class="big" id="btnGotIt">Got it! ✅</button>
         </div>
-        <p class="hnb-modehint" id="modeHint">Choose Play, Discard, or Hint.</p>
-        <div class="hnb-hintvalues hidden" id="hintValues"></div>
+      </div>
+
+      <div class="hidden" id="cluePanel">
+        <p class="hnb-clueforname"><b id="clueForName">—</b>'s item — describe it, don't say it!</p>
+        <div class="hnb-clueitem" id="clueItem">—</div>
+        <p class="hnb-cluehint">They can't see this. Give clues out loud until they guess it.</p>
+      </div>
+
+      <div class="hidden" id="turnEndPanel" style="text-align:center">
+        <div class="hnb-endline"><b id="turnEndName">—</b> got <b id="turnEndScore">0</b> this turn</div>
+        <p class="tiny">Waiting for the next turn to start…</p>
       </div>
     </div>
-
     <div class="card stack">
-      <div class="kicker">Everyone else's hands</div>
-      <div id="othersHands"></div>
+      <div class="kicker">Scoreboard</div>
+      <div class="players" id="scoreboard"></div>
     </div>
   </section>
 
@@ -133,10 +108,10 @@
   <section id="final" class="screen hidden">
     <div class="card stack hot">
       <img class="final-banner" src="/assets/banners/hanabi-final.webp" alt="">
-      <div class="kicker">Show's over</div>
+      <div class="kicker">Game over</div>
       <h1 id="finalTitle">—</h1>
       <p class="tiny" id="finalSub" style="text-align:center"></p>
-      <div class="hnb-stackrow" id="finalStacks"></div>
+      <div id="finalScores"></div>
     </div>
   </section>
 
