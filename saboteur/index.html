@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en" data-game="saboteur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rowdy Room — Secret Saboteur</title>
+<meta name="description" content="Rowdy Room: Secret Saboteur — one phone secretly knows the trivia answer and decides whether to help the team or sink it.">
+<meta name="theme-color" content="#05040e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗡️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .sbt-roletag { text-align: center; font-weight: 800; font-size: 13.5px; letter-spacing: 0.04em; text-transform: uppercase;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; margin: 0 auto 10px; display: inline-block; }
+  .sbt-roletag.saboteur { border-color: var(--magenta); color: var(--magenta); box-shadow: 0 0 14px rgba(255,45,149,0.25); }
+  .sbt-rolewrap { text-align: center; }
+  .sbt-question { text-align: center; font-weight: 800; font-size: clamp(16px, 4.6vw, 20px); margin: 8px 0 12px; }
+  .sbt-options { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+  .sbt-option { font-family: var(--sans); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-align: left; font-weight: 700;
+    background: rgba(255,255,255,0.03); color: var(--ink); }
+  .sbt-option:not([disabled]):active { transform: scale(0.99); }
+  .sbt-option[disabled] { opacity: 0.6; }
+  .sbt-option.mine { border-color: var(--cyan); color: var(--cyan); }
+  .sbt-option.correct { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 14px rgba(182,255,59,0.3); }
+  .sbt-option.inside { border-color: var(--magenta); box-shadow: 0 0 12px rgba(255,45,149,0.3); }
+  .sbt-countline { text-align: center; font-size: 12.5px; color: var(--dim); margin-bottom: 6px; }
+  .sbt-revealline { text-align: center; font-weight: 800; font-size: 15px; margin: 6px 0; }
+  .sbt-insidenote { text-align: center; font-size: 12.5px; color: var(--magenta); margin-bottom: 8px; }
+  .sbt-votebtn { display: flex; align-items: center; gap: 10px; justify-content: flex-start; width: 100%; margin-bottom: 8px; padding: 12px 14px; }
+  .sbt-votebtn.mine { border-color: var(--cyan); color: var(--cyan); }
+  .sbt-voteresult { text-align: center; font-weight: 700; font-size: 14px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap narrow">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// SECRET SABOTEUR</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= JOIN ================= -->
+  <section id="join" class="screen">
+    <div class="card stack hot">
+      <div class="kicker">Insert coin</div>
+      <h1>Join the room</h1>
+      <p>Grab the 4-character room code off the big screen.</p>
+      <div>
+        <label class="field" for="code">Room code</label>
+        <input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" placeholder="ABCD"
+               style="text-transform:uppercase;letter-spacing:.4em;font-size:28px;font-weight:700;text-align:center;font-family:var(--mono)">
+      </div>
+      <div>
+        <label class="field" for="name">Your name</label>
+        <input type="text" id="name" maxlength="18" autocomplete="off" placeholder="e.g. Aidan">
+      </div>
+      <button class="big" id="btnJoin">Join</button>
+      <p class="tiny">Hosting instead? <a href="present.html">Open the presenter screen</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= WAIT (lobby) ================= -->
+  <section id="wait" class="screen hidden">
+    <div class="card stack hot">
+      <img class="lobby-banner" src="/assets/banners/saboteur.webp" alt="">
+      <div class="kicker">Lobby</div>
+      <h1 id="waitHi">You're in!</h1>
+      <p class="tiny" id="waitMsg">Waiting for the host to start…</p>
+      <div class="players" id="waitPlayers"></div>
+    </div>
+    <div class="card">
+      <button class="ghost" id="btnLeave">Leave game</button>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" class="screen hidden">
+    <div class="card stack hot">
+      <div class="row between">
+        <span class="qbanner" id="roundProgress">Round 1 / 8</span>
+        <span class="tiny" id="scorePill">0 / 0 pts</span>
+      </div>
+      <div class="sbt-rolewrap"><span class="sbt-roletag" id="roleTag">🙂 You are Crew</span></div>
+
+      <div id="questionBox" class="hidden">
+        <div class="sbt-question" id="questionText">—</div>
+        <div class="sbt-options" id="optionList"></div>
+        <p class="tiny sbt-insidenote hidden" id="insideNote"></p>
+        <p class="tiny" id="answerWaitMsg" style="text-align:center">Locked in — waiting on the rest of the room…</p>
+        <div class="sbt-countline" id="answeredCount">0 / 0 answered</div>
+        <div class="sbt-revealline hidden" id="revealLine"></div>
+      </div>
+
+      <div id="voteBox" class="hidden">
+        <div class="sbt-question" id="voteIntro">Who's the saboteur?</div>
+        <div id="voteList"></div>
+        <div class="sbt-countline" id="votedCount">0 / 0 voted</div>
+        <div class="sbt-voteresult hidden" id="voteResultLine"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/saboteur-final.webp" alt="">
+      <div class="kicker">Case closed</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center"></p>
+    </div>
+    <div class="card stack">
+      <div class="kicker">The whole night</div>
+      <div id="recap"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="hostbar hidden" id="hostBar">
+  <span class="hlbl">Host</span>
+  <div class="row tight grow" id="hostBtns"></div>
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/sbt-core.js"></script>
+<script src="/sbt-player.js"></script>
+</body>
+</html>

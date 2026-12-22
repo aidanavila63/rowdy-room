@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" data-game="saboteur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presenter · Secret Saboteur · Rowdy Room</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗡️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bungee&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .sbt-question { text-align: center; font-weight: 800; font-size: clamp(18px, 3vw, 24px); margin: 8px 0 14px; }
+  .sbt-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .sbt-option { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; text-align: center; font-weight: 700; background: rgba(255,255,255,0.03); }
+  .sbt-option.correct { border-color: var(--lime); color: var(--lime); box-shadow: 0 0 14px rgba(182,255,59,0.3); }
+  .sbt-countline { text-align: center; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  .sbt-revealline { text-align: center; font-weight: 800; font-size: 16px; margin: 6px 0; }
+  .sbt-voteresult { text-align: center; font-weight: 700; font-size: 15px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brandline">
+    <a class="brand" href="/" style="text-decoration:none"><span class="brand-rowdy">ROWDY</span> <span class="brand-room">ROOM</span> <span>// SECRET SABOTEUR · PRESENTER</span></a>
+    <div class="grow"></div>
+    <button class="ghost mini" id="btnMusic" title="Background music">♪ Music</button>
+    <button class="ghost mini" id="btnSfx" title="Sound effects">Sound</button>
+    <span class="pill hidden" id="status" data-s="connecting"><i class="dot"></i><span class="txt">Connecting…</span></span>
+  </div>
+
+  <!-- ================= START ================= -->
+  <section id="start" class="screen">
+    <div class="card stack hot" style="text-align:center">
+      <div class="kicker">Presenter</div>
+      <h1>Secret Saboteur</h1>
+      <p style="max-width:48ch;margin:6px auto 14px">One random phone is secretly working against the room. Everyone answers the same trivia together — the crew wants the team to hit its quota, the saboteur already knows the answer and gets to decide whether to blend in or throw it. Catch them with a vote, or run out the clock.</p>
+      <button class="big" id="btnCreate">Create new room</button>
+      <button class="ghost hidden" id="btnResume">Resume last room</button>
+      <p class="tiny" id="startHint" style="margin-top:2px"></p>
+      <p class="tiny" style="margin-top:16px"><a href="#" id="toggleTester" style="color:var(--dimmer)">Testing?</a></p>
+      <div class="row tight hidden" id="testerBox" style="margin-top:6px;justify-content:center">
+        <input type="text" id="testerCode" autocomplete="off" spellcheck="false" placeholder="code" style="max-width:140px;text-align:center">
+        <button class="ghost mini" id="btnTester">Go</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY ================= -->
+  <section id="lobby" class="screen">
+    <div class="card codebox stack hot">
+      <img class="lobby-banner" src="/assets/banners/saboteur.webp" alt="">
+      <div class="kicker">Join at</div>
+      <div class="joinurl" id="joinUrl">—</div>
+      <div class="kicker" style="margin-top:10px">Room code</div>
+      <div class="codetiles" id="codeText"></div>
+      <div id="qr"></div>
+      <button class="ghost mini" id="visToggle" style="margin-top:4px">🌐 Public — tap to make private</button>
+    </div>
+
+    <div class="card stack hidden" id="knockBox">
+      <h2>🚪 Waiting to be let in</h2>
+      <p class="tiny" style="margin-top:0">This room is private — nobody gets in until you say so, even with the code.</p>
+      <div class="row tight" id="knockList" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="card stack">
+      <div class="row between">
+        <h2>Players <span class="muted" id="pcount">(0)</span></h2>
+        <button class="ghost mini" id="btnSettings">Settings</button>
+      </div>
+      <div class="players" id="lobbyPlayers"></div>
+      <p class="tiny" id="lobbyHint">Waiting for people to join… you need at least 3 (best with 4-5).</p>
+      <div class="row tight" id="hostPick">
+        <span class="kicker">Host remote</span>
+        <div class="row tight grow" id="hostPickBtns"></div>
+      </div>
+      <p class="tiny" id="hostPickHint"></p>
+      <button class="big" id="btnStart" disabled>Start game</button>
+    </div>
+
+    <div class="card stack hidden" id="settings">
+      <h3>Game settings</h3>
+      <div class="row">
+        <div class="grow">
+          <label class="field" for="roundCount">Questions</label>
+          <select id="roundCount">
+            <option value="6">6 — short</option>
+            <option value="8" selected>8 — standard</option>
+            <option value="10">10 — long</option>
+          </select>
+        </div>
+      </div>
+      <p class="tiny">Everyone answers the same trivia question each round — only the saboteur secretly knows the right answer ahead of time. Every third round, the room votes on who they think it is. Hit the quota or catch the saboteur to win; run out the clock and they get away with it.</p>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" class="screen hidden">
+    <div class="card stack">
+      <div class="row between">
+        <span class="qbanner" id="roundProgress">Round 1 / 8</span>
+        <span class="tiny" id="scorePill">0 / 0 pts</span>
+      </div>
+      <div class="count" id="clock" style="text-align:center;margin:2px 0 6px"></div>
+
+      <div id="questionBox" class="hidden">
+        <div class="sbt-question" id="questionText">—</div>
+        <div class="sbt-options" id="optionList"></div>
+        <div class="sbt-countline" id="answeredCount">0 / 0 answered</div>
+        <div class="sbt-revealline hidden" id="revealLine"></div>
+      </div>
+
+      <div id="voteBox" class="hidden">
+        <div class="sbt-question">🗳️ Who's the saboteur?</div>
+        <div class="sbt-countline" id="votedCount">0 / 0 voted</div>
+        <div class="sbt-voteresult hidden" id="voteResultLine"></div>
+      </div>
+
+      <button class="big hidden" id="btnNext" style="margin-top:8px">Next</button>
+    </div>
+    <div class="card stack">
+      <div class="kicker">Who's in the room</div>
+      <div class="players" id="tablePlayers"></div>
+    </div>
+  </section>
+
+  <!-- ================= FINAL ================= -->
+  <section id="final" class="screen hidden">
+    <div class="card stack hot">
+      <img class="final-banner" src="/assets/banners/saboteur-final.webp" alt="">
+      <div class="kicker">Case closed</div>
+      <h1 id="finalTitle">—</h1>
+      <p class="tiny" id="finalSub" style="text-align:center;max-width:46ch;margin:0 auto 10px"></p>
+    </div>
+
+    <div class="card stack">
+      <div class="kicker">The whole night</div>
+      <div id="recap"></div>
+    </div>
+
+    <div class="card">
+      <div class="row tight">
+        <button id="btnAgain">Run it back</button>
+        <button class="ghost" id="btnHome">New room</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="/bus.js"></script>
+<script src="/ui.js"></script>
+<script src="/audio.js"></script>
+<script src="/celebrations.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/sbt-core.js"></script>
+<script src="/sbt-presenter.js"></script>
+</body>
+</html>
