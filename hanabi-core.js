@@ -1,25 +1,108 @@
-/* Hanabi Night's shared rules — deck construction, hint validity, and
- * final scoring/flavor text. The deck's actual order is a closely held
- * host-side secret (nobody, including the host's own screen, should ever
- * log it where a player could see it); this file only holds the pure,
- * stateless rules both server and client logic lean on.
+/* Hanabi Night — now a Headbandz-style guessing game. One player at a time
+ * is "on the clock": everyone else can see their secret item (sent straight
+ * to each other player's phone, never the TV, never the clock-holder's own
+ * screen) and calls out clues; the clock-holder blurts guesses out loud
+ * until they get it, tap "Got it!", and the next item appears instantly.
+ * This file just holds the pure, stateless word pool and the end-of-game
+ * flavor-text lookup — no room state lives here.
  */
 (function (global) {
-  var COLORS = ['red', 'yellow', 'green', 'blue', 'white'];
-  var COUNTS = { 1: 3, 2: 2, 3: 2, 4: 2, 5: 1 }; /* per color, classic distribution */
-  var MAX_HINTS = 8;
-  var MAX_STRIKES = 3;
+  var PACKS = [
+    {
+      id: 'people', label: 'Famous People',
+      items: [
+        'Albert Einstein', 'Beyoncé', 'Taylor Swift', 'Abraham Lincoln', 'Oprah Winfrey',
+        'Michael Jackson', 'Cleopatra', 'William Shakespeare', 'Elon Musk', 'Serena Williams',
+        'Barack Obama', 'Marilyn Monroe', 'Leonardo da Vinci', 'Walt Disney', 'Steve Jobs',
+        'Queen Elizabeth II', 'Bob Marley', 'Elvis Presley', 'Martin Luther King Jr.', 'Amelia Earhart',
+        'Pablo Picasso', 'Mahatma Gandhi', 'Marie Curie', 'Muhammad Ali', 'Freddie Mercury',
+        'Lady Gaga', 'Keanu Reeves', 'Dwayne Johnson', 'Rihanna', 'Drake'
+      ]
+    },
+    {
+      id: 'animals', label: 'Animals',
+      items: [
+        'Giraffe', 'Octopus', 'Penguin', 'Kangaroo', 'Platypus',
+        'Honey badger', 'Flamingo', 'Sloth', 'Hedgehog', 'Komodo dragon',
+        'Chameleon', 'Red panda', 'Narwhal', 'Peacock', 'Armadillo',
+        'Tarantula', 'Electric eel', 'Seahorse', 'Meerkat', 'Axolotl',
+        'Ostrich', 'Hippopotamus', 'Jellyfish', 'Raccoon', 'Porcupine',
+        'Toucan', 'Walrus', 'Chinchilla', 'Pangolin', 'Mantis shrimp'
+      ]
+    },
+    {
+      id: 'screen', label: 'Movies & TV',
+      items: [
+        'Star Wars', 'Titanic', 'The Simpsons', 'Harry Potter', 'Jurassic Park',
+        'The Office', 'Friends', 'Breaking Bad', 'Stranger Things', 'The Lion King',
+        'Toy Story', 'Game of Thrones', 'Spider-Man', 'Finding Nemo', 'Shrek',
+        'The Matrix', 'Jaws', 'Frozen', 'SpongeBob SquarePants', 'The Avengers',
+        'Back to the Future', 'Forrest Gump', 'The Godfather', 'Home Alone', 'Avatar',
+        'Squid Game', 'Barbie', 'Jurassic World', 'Ghostbusters', 'The Wizard of Oz'
+      ]
+    },
+    {
+      id: 'objects', label: 'Everyday Objects',
+      items: [
+        'Toothbrush', 'Umbrella', 'Stapler', 'Traffic light', 'Fire extinguisher',
+        'Wine glass', 'Clothespin', 'Flashlight', 'Ice cube tray', 'Bicycle helmet',
+        'Rubber duck', 'Coat hanger', 'Doorbell', 'Alarm clock', 'Salt shaker',
+        'Band-aid', 'Garden hose', 'Pencil sharpener', 'Weighing scale', 'Light bulb',
+        'Vacuum cleaner', 'Toaster', 'Treadmill', 'Fishing rod', 'Chopsticks',
+        'Paperclip', 'Candle', 'Trampoline', 'Mirror', 'Backpack'
+      ]
+    },
+    {
+      id: 'jobs', label: 'Jobs & Occupations',
+      items: [
+        'Firefighter', 'Lifeguard', 'Dentist', 'Pilot', 'Chef',
+        'Electrician', 'Librarian', 'Veterinarian', 'Plumber', 'Referee',
+        'Flight attendant', 'Barista', 'Surgeon', 'Lawyer', 'Zookeeper',
+        'Mail carrier', 'Tattoo artist', 'Park ranger', 'Tailor', 'Beekeeper',
+        'Locksmith', 'Choreographer', 'Astronaut', 'Translator', 'Private investigator',
+        'Lumberjack', 'Scuba instructor', 'Funeral director', 'Puppeteer', 'Sommelier'
+      ]
+    },
+    {
+      id: 'food', label: 'Food & Drink',
+      items: [
+        'Sushi', 'Pizza', 'Tacos', 'Spaghetti', 'Croissant',
+        'Popcorn', 'Mac and cheese', 'Dumplings', 'Pancakes', 'Hot sauce',
+        'Smoothie', 'Guacamole', 'Bubble tea', 'Ramen', 'Birthday cake',
+        'Nachos', 'Maple syrup', 'Kimchi', 'Churros', 'Peanut butter',
+        'Espresso', 'Watermelon', 'Marshmallow', 'Hummus', 'Caramel',
+        'Grilled cheese', 'Cotton candy', 'Falafel', 'Milkshake', 'Pretzel'
+      ]
+    },
+    {
+      id: 'fiction', label: 'Fictional Characters',
+      items: [
+        'Harry Potter', 'Batman', 'Mickey Mouse', 'Sherlock Holmes', 'Darth Vader',
+        'Elsa', 'SpongeBob', 'Shrek', 'Homer Simpson', 'Yoda',
+        'Winnie the Pooh', 'Spider-Man', 'Dracula', 'Cinderella', 'The Grinch',
+        'Peter Pan', 'Sonic the Hedgehog', 'Gandalf', 'Wonder Woman', 'Pikachu',
+        'Luigi', 'Captain Hook', 'The Joker', 'Buzz Lightyear', 'Scooby-Doo'
+      ]
+    }
+  ];
 
-  function buildDeck() {
-    var deck = [];
-    var cid = 0;
-    COLORS.forEach(function (c) {
-      Object.keys(COUNTS).forEach(function (nStr) {
-        var n = parseInt(nStr, 10);
-        for (var i = 0; i < COUNTS[n]; i++) deck.push({ id: 'c' + (cid++), color: c, number: n });
-      });
-    });
-    return deck;
+  var SCORE_RATINGS = [
+    { min: 15, label: 'Hall of Famer', blurb: 'Nobody in this room was safe from your guessing.' },
+    { min: 11, label: 'Sharp as a tack', blurb: 'Clue-givers barely got a word out before you had it.' },
+    { min: 7, label: 'Solid run', blurb: 'A respectable haul — good ear for a clue.' },
+    { min: 4, label: 'Getting there', blurb: 'A few good reads mixed in with some head-scratchers.' },
+    { min: 1, label: 'Tough crowd', blurb: 'The clues just weren\u2019t landing tonight.' },
+    { min: 0, label: 'Blanked', blurb: 'Not one — but hey, somebody\u2019s got to hold the room\u2019s average up.' }
+  ];
+  function ratingFor(score) {
+    for (var i = 0; i < SCORE_RATINGS.length; i++) if (score >= SCORE_RATINGS[i].min) return SCORE_RATINGS[i];
+    return SCORE_RATINGS[SCORE_RATINGS.length - 1];
+  }
+
+  function allItems() {
+    var out = [];
+    PACKS.forEach(function (p) { p.items.forEach(function (it) { out.push(it); }); });
+    return out;
   }
 
   function shuffle(arr) {
@@ -31,40 +114,8 @@
     return a;
   }
 
-  function handSizeFor(playerCount) { return playerCount >= 4 ? 4 : 5; }
-
-  /* A hint must apply to at least one card in the target's hand — Hanabi's
-     one real guardrail against "hinting" pure noise. Returns the indices
-     of cards the hint touches, or null if it would touch nothing. */
-  function hintMatches(hand, kind, value) {
-    var idx = [];
-    hand.forEach(function (card, i) {
-      if (!card) return;
-      if (kind === 'color' && card.color === value) idx.push(i);
-      if (kind === 'number' && card.number === value) idx.push(i);
-    });
-    return idx.length ? idx : null;
-  }
-
-  var SCORE_RATINGS = [
-    { min: 25, label: 'Legendary', blurb: 'A perfect show — every color, every number. The crowd goes wild.' },
-    { min: 24, label: 'Flawless', blurb: 'One short of perfect. Still the best fireworks this town has seen.' },
-    { min: 20, label: 'Excellent', blurb: 'Genuinely great teamwork — you read each other well.' },
-    { min: 15, label: 'Very good', blurb: 'A solid, satisfying show.' },
-    { min: 10, label: 'Honorable', blurb: 'Respectable — some real highlights in there.' },
-    { min: 5, label: 'Mediocre', blurb: 'A few fizzles, but you got something in the air.' },
-    { min: 1, label: 'Not great', blurb: "Didn't come together tonight — happens to every crew once." },
-    { min: 0, label: 'No show', blurb: 'The fireworks never got off the ground. Worth another go.' }
-  ];
-  function ratingFor(score) {
-    for (var i = 0; i < SCORE_RATINGS.length; i++) if (score >= SCORE_RATINGS[i].min) return SCORE_RATINGS[i];
-    return SCORE_RATINGS[SCORE_RATINGS.length - 1];
-  }
-
   global.MLT = global.MLT || {};
   global.MLT.Hanabi = {
-    COLORS: COLORS, COUNTS: COUNTS, MAX_HINTS: MAX_HINTS, MAX_STRIKES: MAX_STRIKES,
-    buildDeck: buildDeck, shuffle: shuffle, handSizeFor: handSizeFor,
-    hintMatches: hintMatches, ratingFor: ratingFor
+    PACKS: PACKS, allItems: allItems, shuffle: shuffle, ratingFor: ratingFor
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -49,6 +49,7 @@
     bus = MLT.createBus({ code: code, role: 'player' });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
+    MLT.Briefing.attach(bus, me, 'breach');
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
     MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
     MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
@@ -90,6 +91,7 @@
   }
 
   function onMessage(m) {
+    if (MLT.handleAdvance(m, me.name)) return;
     if (m.t === 'closed') { roomClosed(); return; }
     if (m.t === 'full' && m.to === me.id) {
       MLT.toast('Room is full (10/10) — try another room');

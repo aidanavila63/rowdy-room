@@ -69,15 +69,17 @@
   /* ------------------------------------------------------------------ */
   var bus = null;
   var botTimer = null;
+  /* [truthA, truthB, lie] — the lie is always listed last here; buildRound
+     shuffles all three into random slots before anyone sees them. */
   var BOT_FACTS = [
-    ['once won a hot dog eating contest', 'has never left the city'],
-    ['has met a celebrity in an airport', 'has never broken a bone'],
-    ['can touch their toes without bending their knees', 'has never seen the ocean'],
-    ['once got lost in a foreign country', 'has never had a cavity'],
-    ['has a twin sibling', 'has never ridden a roller coaster'],
-    ['once sang karaoke in public', 'has never tried sushi'],
-    ['has run a marathon', 'has never pulled an all-nighter'],
-    ['once worked as a lifeguard', 'has never broken a phone screen']
+    ['once won a hot dog eating contest', 'has a twin sibling', 'has never left the city'],
+    ['has met a celebrity in an airport', 'has run a marathon', 'has never broken a bone'],
+    ['can touch their toes without bending their knees', 'has worked as a lifeguard', 'has never seen the ocean'],
+    ['once got lost in a foreign country', 'has sung karaoke in public', 'has never had a cavity'],
+    ['has a twin sibling', 'has met a celebrity in an airport', 'has never ridden a roller coaster'],
+    ['once sang karaoke in public', 'once won a hot dog eating contest', 'has never tried sushi'],
+    ['has run a marathon', 'once got lost in a foreign country', 'has never pulled an all-nighter'],
+    ['once worked as a lifeguard', 'can touch their toes without bending their knees', 'has never broken a phone screen']
   ];
 
   function connect() {
@@ -182,14 +184,14 @@
     }
   });
 
-  function currentQ() { return G.questions[G.round] || { a: '', b: '', authorId: null }; }
+  function currentQ() { return G.questions[G.round] || { a: '', b: '', c: '', authorId: null, lieSlot: 'a' }; }
   function subCount() { return Object.keys(G.subs).length; }
 
   function publicState() {
     var q = currentQ();
     var s = {
       phase: G.phase, round: G.round, total: G.total,
-      a: q.a, b: q.b, authorId: q.authorId, endsAt: G.endsAt, secs: G.secs,
+      a: q.a, b: q.b, c: q.c, authorId: q.authorId, endsAt: G.endsAt, secs: G.secs,
       players: G.players.map(function (p) { return { id: p.id, name: p.name, pts: p.pts, emoji: p.emoji, color: p.color }; }),
       showVoters: !!G.showVoters,
       host: G.host || null
@@ -202,7 +204,7 @@
     } else if (G.phase === 'reveal') {
       s.votes = G.votes;
       var t = tally();
-      s.votesA = t.a; s.votesB = t.b; s.lie = q.lieSlot;
+      s.votesA = t.a; s.votesB = t.b; s.votesC = t.c; s.lie = q.lieSlot;
     } else if (G.phase === 'final') {
       s.awards = computeAwards();
     }
@@ -210,9 +212,12 @@
   }
 
   function tally() {
-    var a = 0, b = 0;
-    Object.keys(G.votes).forEach(function (v) { if (G.votes[v] === 'a') a++; else if (G.votes[v] === 'b') b++; });
-    return { a: a, b: b };
+    var a = 0, b = 0, c = 0;
+    Object.keys(G.votes).forEach(function (v) {
+      var p = G.votes[v];
+      if (p === 'a') a++; else if (p === 'b') b++; else if (p === 'c') c++;
+    });
+    return { a: a, b: b, c: c };
   }
 
   function playerById(id) {
@@ -238,12 +243,18 @@
 
   function buildRound() {
     var authorId = pickNextAuthor();
-    if (!authorId) return { a: '', b: '', authorId: null, lieSlot: 'a' };
-    var sub = G.subs[authorId] || { truth: '', lie: '' };
-    var lieFirst = Math.random() < 0.5;
-    return lieFirst
-      ? { a: sub.lie, b: sub.truth, authorId: authorId, lieSlot: 'a' }
-      : { a: sub.truth, b: sub.lie, authorId: authorId, lieSlot: 'b' };
+    if (!authorId) return { a: '', b: '', c: '', authorId: null, lieSlot: 'a' };
+    var sub = G.subs[authorId] || { truths: ['', ''], lie: '' };
+    var slots = ['a', 'b', 'c'];
+    var texts = [sub.truths[0], sub.truths[1], sub.lie];
+    var lieIdx = 2;
+    /* shuffle texts (and track where the lie landed) together */
+    for (var i = texts.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tt = texts[i]; texts[i] = texts[j]; texts[j] = tt;
+      if (lieIdx === i) lieIdx = j; else if (lieIdx === j) lieIdx = i;
+    }
+    return { a: texts[0], b: texts[1], c: texts[2], authorId: authorId, lieSlot: slots[lieIdx] };
   }
 
   /* ------------------------------------------------------------------ */
@@ -287,10 +298,11 @@
     } else if (m.t === 'facts') {
       if (G.phase !== 'lobby') return;
       if (!playerById(m.from)) return;
-      var truth = String(m.truth || '').trim().slice(0, 100);
+      var truthA = String(m.truthA || '').trim().slice(0, 100);
+      var truthB = String(m.truthB || '').trim().slice(0, 100);
       var lie = String(m.lie || '').trim().slice(0, 100);
-      if (truth.length < 3 || lie.length < 3) return;
-      G.subs[m.from] = { truth: truth, lie: lie };
+      if (truthA.length < 3 || truthB.length < 3 || lie.length < 3) return;
+      G.subs[m.from] = { truths: [truthA, truthB], lie: lie };
       A.sfx('blip');
       save(); renderLobby(); broadcast(true);
 
@@ -313,7 +325,7 @@
       if (G.phase !== 'ask' || m.round !== G.round) return;
       var q = currentQ();
       if (m.from === q.authorId) return;               /* can't vote on your own round */
-      if (!playerById(m.from) || (m.pick !== 'a' && m.pick !== 'b')) return;
+      if (!playerById(m.from) || (m.pick !== 'a' && m.pick !== 'b' && m.pick !== 'c')) return;
       if (G.votes[m.from] === m.pick) return;
       G.votes[m.from] = m.pick;
       A.sfx('pick');
@@ -338,8 +350,8 @@
       bots.forEach(function (bot, i) {
         if (G.subs[bot.id]) return; /* already submitted */
         if (Math.random() > 0.6) return;
-        var pair = BOT_FACTS[i % BOT_FACTS.length];
-        onBusMessage({ t: 'facts', from: bot.id, truth: bot.name + ' ' + pair[0], lie: bot.name + ' ' + pair[1] });
+        var trio = BOT_FACTS[i % BOT_FACTS.length];
+        onBusMessage({ t: 'facts', from: bot.id, truthA: bot.name + ' ' + trio[0], truthB: bot.name + ' ' + trio[1], lie: bot.name + ' ' + trio[2] });
       });
     } else if (G.phase === 'ask') {
       var q = currentQ();
@@ -347,7 +359,8 @@
         if (bot.id === q.authorId) return; /* can't vote on your own round */
         if (G.votes[bot.id]) return;
         if (Math.random() > 0.45) return;
-        var pick = Math.random() < 0.5 ? 'a' : 'b';
+        var picks = ['a', 'b', 'c'];
+        var pick = picks[Math.floor(Math.random() * 3)];
         onBusMessage({ t: 'vote', from: bot.id, round: G.round, pick: pick });
       });
     }
@@ -357,6 +370,7 @@
   /* flow                                                                */
   /* ------------------------------------------------------------------ */
   function startGame() {
+    MLT.Ambient.stop();
     G.total = parseInt($('#rounds').value, 10) || G.total || 12;
     var s = parseInt($('#secs').value, 10);
     if (!isNaN(s)) G.secs = s;
@@ -445,9 +459,9 @@
     G.endsAt = null;
     var q = currentQ();
     var t = tally();
-    var cast = t.a + t.b;
+    var cast = t.a + t.b + t.c;
     var correctSlot = q.lieSlot;
-    var correctCount = correctSlot === 'a' ? t.a : t.b;
+    var correctCount = t[correctSlot] || 0;
     var wrongCount = cast - correctCount;
     var correctVoters = [], wrongVoters = [];
     Object.keys(G.votes).forEach(function (voter) {
@@ -459,8 +473,8 @@
       if (author && wrongCount > 0) author.pts += wrongCount;
     }
     G.history.push({
-      authorId: q.authorId, a: q.a, b: q.b, lieSlot: q.lieSlot,
-      votesA: t.a, votesB: t.b, correctVoters: correctVoters, wrongVoters: wrongVoters
+      authorId: q.authorId, a: q.a, b: q.b, c: q.c, lieSlot: q.lieSlot,
+      votesA: t.a, votesB: t.b, votesC: t.c, correctVoters: correctVoters, wrongVoters: wrongVoters
     });
     if (G.round + 1 < G.total) G.questions[G.round + 1] = buildRound();
     save();
@@ -570,6 +584,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('two-truths');
     document.documentElement.style.setProperty('--accent', ACCENT);
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
@@ -591,7 +606,7 @@
     renderHostPick();
     $('#pcount').textContent = '(' + G.players.length + ')';
     var ready = subCount();
-    $('#subCount').textContent = ready + ' of ' + G.players.length + ' have written their two statements';
+    $('#subCount').textContent = ready + ' of ' + G.players.length + ' have written their three statements';
     $('#btnStart').disabled = G.players.length < 3 || ready < 2;
     $('#lobbyHint').textContent = G.players.length < 3
       ? 'Waiting for people to join… you need at least 3.'
@@ -634,6 +649,7 @@
     $('#qProgress').textContent = 'Q' + (G.round + 1) + ' / ' + G.total;
     $('#optAText').textContent = q.a;
     $('#optBText').textContent = q.b;
+    $('#optCText').textContent = q.c;
     var eligible = G.players.length - (playerById(q.authorId) ? 1 : 0);
     $('#votedCount').textContent = Object.keys(G.votes).length;
     $('#votedTotal').textContent = eligible;
@@ -662,14 +678,15 @@
     q = q || currentQ();
     $('#rBanner').textContent = nameOf(q.authorId) + "'s statements";
 
-    var cast = t.a + t.b;
+    var cast = t.a + t.b + t.c;
     var votersFor = function (side) {
       return Object.keys(G.votes).filter(function (v) { return G.votes[v] === side; }).map(nameOf);
     };
     renderOptionBar($('#rOptA'), q.a, t.a, cast, votersFor('a'), q.lieSlot === 'a');
     renderOptionBar($('#rOptB'), q.b, t.b, cast, votersFor('b'), q.lieSlot === 'b');
+    renderOptionBar($('#rOptC'), q.c, t.c, cast, votersFor('c'), q.lieSlot === 'c');
 
-    var correctCount = q.lieSlot === 'a' ? t.a : t.b;
+    var correctCount = t[q.lieSlot] || 0;
     var wrongCount = cast - correctCount;
     $('#rEscalates').textContent = cast === 0
       ? 'Nobody voted — the truth stays a secret this round.'
@@ -699,8 +716,7 @@
       score: function (p) { return p.pts + (p.pts === 1 ? ' point' : ' points'); },
       colorIdx: function (p) { return indexOfPlayer(p.id); },
       onWinnerRevealed: function () {
-        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
-        if (MLT.audio) MLT.audio.sfx('crown');
+        MLT.Celebrate.twoTruths();
       }
     });
 
@@ -767,7 +783,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'two-truths', bus: bus, G: G }, startGame); });
   $('#showVoters').addEventListener('change', function () {
     G.showVoters = $('#showVoters').checked; save(); broadcast(true);
   });

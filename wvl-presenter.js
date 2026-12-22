@@ -2,7 +2,7 @@
   var $ = MLT.$, el = MLT.el, show = MLT.show, avatar = MLT.avatar, A = MLT.audio;
   var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SAVE = 'wvl.host.v1';
-  var ROUND_SECONDS = 25;
+  var ROUND_SECONDS = 60;
   var NUDGE_STEP = 2;
 
   /* ------------------------------------------------------------------ */
@@ -37,6 +37,8 @@
 
   var wantNew = MLT.qs('new') === '1';
   var wantVis = MLT.qs('vis');
+  var PLAYLIST = (MLT.qs('pl') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var PLAYLIST_MODE = MLT.qs('auto') === '1' || PLAYLIST.length > 0;
   if (wantNew) {
     try {
       var keep = ['bus', 'relay'].map(function (k) {
@@ -196,8 +198,10 @@
       s.psychicId = G.current.psychicId;
       s.clue = G.current.clue;
       s.startedAt = G.current.startedAt;
-      s.landed = computeAverage();
+      s.landed = G.current.needle;
       s.lockAt = G.current.lockAt;
+      s.lockedCount = lockedCount();
+      s.eligibleCount = eligiblePlayers().length;
       if (G.phase === 'reveal') {
         s.target = G.current.target;
         s.zone = G.current.zone;
@@ -253,20 +257,20 @@
     return pool[0].id;
   }
 
-  function computeAverage() {
-    if (!G.current) return 50;
-    var vals = [];
-    G.players.forEach(function (p) {
-      if (p.id === G.current.psychicId) return;
-      var v = G.current.pointers[p.id];
-      vals.push(typeof v === 'number' ? v : 50);
-    });
-    if (!vals.length) return 50;
-    var sum = 0; vals.forEach(function (v) { sum += v; });
-    return Math.round(sum / vals.length);
+  /* The dial is one shared value the whole room pushes on together — no
+     more per-player pointers to average. eligiblePlayers() is who still
+     gets a say in a round (active, not the psychic); the lock-in gate
+     resolves the round once all of them have locked, or the clock runs out. */
+  function eligiblePlayers() {
+    if (!G.current) return [];
+    return MLT.activePlayers(G, G.players, 40000).filter(function (p) { return p.id !== G.current.psychicId; });
+  }
+  function lockedCount() {
+    return G.current ? Object.keys(G.current.locked).length : 0;
   }
 
   function startGame() {
+    MLT.Ambient.stop();
     G.roundCount = parseInt($('#roundCount').value, 10) || 8;
     G.roundIndex = -1;
     G.totalPts = 0;
@@ -286,11 +290,9 @@
     if (G.roundIndex >= G.roundCount || G.players.length < 2) { finishGame(); return; }
     var psychicId = pickPsychic();
     G.psychicCounts[psychicId] = (G.psychicCounts[psychicId] || 0) + 1;
-    var pointers = {};
-    G.players.forEach(function (p) { if (p.id !== psychicId) pointers[p.id] = 50; });
     G.current = {
       pair: MLT.Wavelength.pickPair(), target: MLT.Wavelength.randomTarget(),
-      psychicId: psychicId, clue: '', pointers: pointers,
+      psychicId: psychicId, clue: '', needle: 50, locked: {},
       startedAt: Date.now(), lockAt: null, zone: null
     };
     G.phase = 'round';
@@ -304,7 +306,7 @@
   function lockRound() {
     if (G.phase !== 'round' || !G.current) return;
     clearInterval(clockTimer);
-    var landed = computeAverage();
+    var landed = G.current.needle;
     var zone = MLT.Wavelength.scoreFor(G.current.target, landed);
     G.current.lockedLanded = landed;
     G.current.zone = zone;
@@ -382,6 +384,14 @@
           if (G.players.length < 2) { finishGame(); return; }
           G.roundIndex--; /* nextRound() will re-increment it */
           nextRound();
+        } else if (G.phase === 'round' && G.current && G.current.lockAt) {
+          delete G.current.locked[m.from];
+          var eligible = eligiblePlayers();
+          if (eligible.length && eligible.every(function (p) { return G.current.locked[p.id]; })) {
+            lockRound();
+          } else {
+            renderAll(); broadcast(true);
+          }
         } else {
           renderAll(); broadcast(true);
         }
@@ -415,11 +425,25 @@
     } else if (m.t === 'nudge') {
       if (G.phase !== 'round' || !G.current || !G.current.lockAt) return;
       if (m.from === G.current.psychicId) return;
-      if (!(m.from in G.current.pointers)) return;
-      var cur = G.current.pointers[m.from];
-      var next = Math.max(0, Math.min(100, cur + (m.dir > 0 ? NUDGE_STEP : -NUDGE_STEP)));
-      G.current.pointers[m.from] = next;
+      if (!playerById(m.from)) return;
+      if (G.current.locked[m.from]) return; /* locked players stop moving the needle */
+      G.current.needle = Math.max(0, Math.min(100, G.current.needle + (m.dir > 0 ? NUDGE_STEP : -NUDGE_STEP)));
+      renderRound();
       broadcast(false);
+
+    } else if (m.t === 'lock') {
+      if (G.phase !== 'round' || !G.current || !G.current.lockAt) return;
+      if (m.from === G.current.psychicId) return;
+      if (!playerById(m.from)) return;
+      if (G.current.locked[m.from]) return;
+      G.current.locked[m.from] = true;
+      A.sfx('lockin');
+      var eligible = eligiblePlayers();
+      if (eligible.length && eligible.every(function (p) { return G.current.locked[p.id]; })) {
+        lockRound();
+      } else {
+        save(); renderRound(); broadcast(true);
+      }
     }
   }
 
@@ -444,6 +468,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('wavelength');
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
       tiles.innerHTML = '';
@@ -509,7 +534,7 @@
     $('#scorePill').textContent = G.totalPts + ' / ' + G.maxPts + ' pts';
     $('#pairLeft').textContent = G.current.pair[0];
     $('#pairRight').textContent = G.current.pair[1];
-    var landed = G.phase === 'reveal' ? G.current.lockedLanded : computeAverage();
+    var landed = G.phase === 'reveal' ? G.current.lockedLanded : G.current.needle;
     $('#dialFill').style.left = landed + '%';
 
     if (!G.current.lockAt) {
@@ -517,6 +542,7 @@
       $('#clueWaitName').textContent = nameOf(G.current.psychicId);
       $('#liveClue').classList.add('hidden');
       $('#targetMark').classList.add('hidden');
+      $('#lockWait').classList.add('hidden');
     } else {
       $('#liveClue').classList.remove('hidden');
       $('#liveClue').textContent = '“' + G.current.clue + '”';
@@ -528,9 +554,14 @@
       $('#revealBox').classList.remove('hidden');
       $('#revealZone').textContent = G.current.zone.label + ' — +' + G.current.zone.pts + ' pt' + (G.current.zone.pts === 1 ? '' : 's');
       $('#btnNextRound').disabled = false;
+      $('#lockWait').classList.add('hidden');
     } else {
       $('#targetMark').classList.add('hidden');
       $('#revealBox').classList.add('hidden');
+      if (G.current.lockAt) {
+        $('#lockWait').classList.remove('hidden');
+        $('#lockStatus').textContent = lockedCount() + ' / ' + eligiblePlayers().length;
+      }
     }
 
     var box = $('#roundPlayers');
@@ -560,10 +591,12 @@
   }
 
   function renderFinal() {
+    MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); } });
     var rating = MLT.Wavelength.syncRating(G.totalPts, G.maxPts);
     $('#finalTitle').textContent = rating.label;
     $('#finalSub').textContent = rating.blurb + ' Final score: ' + G.totalPts + ' / ' + G.maxPts + ' points.';
     MLT.confetti(['#22e6ff', '#9d6bff', '#ffd23f']);
+    MLT.Celebrate.wavelength();
 
     var box = $('#recap');
     box.innerHTML = '';
@@ -611,7 +644,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'wavelength', bus: bus, G: G }, startGame); });
   $('#btnNextRound').addEventListener('click', function () { if (G.phase === 'reveal') nextRound(); });
   $('#btnAgain').addEventListener('click', function () {
     G.phase = 'lobby';
@@ -624,7 +657,8 @@
 
   $('#roundCount').value = String(G.roundCount);
 
-  if (wantNew) newRoom(null, wantVis);
+  if (PLAYLIST_MODE) newRoom((MLT.qs('r') || '').toUpperCase(), wantVis);
+  else if (wantNew) newRoom(null, wantVis);
   else if (saved && (saved.phase === 'round' || saved.phase === 'reveal')) enterRoom();
   else openStart();
 

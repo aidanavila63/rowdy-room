@@ -279,6 +279,7 @@
   /* flow                                                                */
   /* ------------------------------------------------------------------ */
   function startGame() {
+    MLT.Ambient.stop();
     var desired = parseInt($('#rounds').value, 10) || G.total || 15;
     var s = parseInt($('#secs').value, 10);
     if (!isNaN(s)) G.secs = s;
@@ -473,6 +474,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('group-brain');
     document.documentElement.style.setProperty('--accent', ACCENT);
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
@@ -621,7 +623,7 @@
       colorIdx: function (p) { return indexOfPlayer(p.id); },
       onWinnerRevealed: function () {
         MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
-        if (MLT.audio) MLT.audio.sfx('crown');
+        MLT.Celebrate.groupBrain();
       }
     });
 
@@ -719,7 +721,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'group-brain', bus: bus, G: G }, startGame); });
   $('#showVoters').addEventListener('change', function () {
     G.showVoters = $('#showVoters').checked; save(); broadcast(true);
   });

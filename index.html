@@ -151,6 +151,38 @@
     font-family: var(--mono); font-size: 13px; color: var(--dimmer);
     font-style: italic; margin: -4px 0 18px;
   }
+
+  /* ---- headcount fit ---- */
+  .headcount-bar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin: -6px 0 20px; padding: 10px 14px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.02);
+  }
+  .headcount-bar label { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  .headcount-stepper { display: flex; align-items: center; gap: 0; }
+  .headcount-stepper button {
+    width: 32px; height: 32px; padding: 0; border-radius: 8px;
+    font-size: 18px; font-weight: 800; background: rgba(255,255,255,0.03);
+    border: 1px solid var(--line); color: var(--ink);
+  }
+  .headcount-stepper input {
+    width: 54px; text-align: center; margin: 0 6px; padding: 6px 4px;
+    font-family: var(--mono); font-weight: 700; font-size: 15px;
+    background: rgba(3,6,20,0.8); border: 1px solid var(--line); border-radius: 8px; color: var(--ink);
+  }
+  .headcount-stepper input::-webkit-outer-spin-button,
+  .headcount-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .headcount-hint { color: var(--dimmer); }
+  .card.hot.fit-good { box-shadow: 0 0 0 1px rgba(182,255,59,0.35), var(--card-shadow, none); }
+  .card.hot.fit-low, .card.hot.fit-high { opacity: 0.55; }
+  .fit-badge {
+    display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 999px; white-space: nowrap; margin-left: 6px;
+  }
+  .fit-badge.fit-good { color: var(--lime); border: 1px solid rgba(182,255,59,0.4); background: rgba(182,255,59,0.08); }
+  .fit-badge.fit-low, .fit-badge.fit-high { color: var(--dimmer); border: 1px solid var(--line); background: rgba(255,255,255,0.03); }
   .mode-badge {
     display: inline-flex; align-items: center; flex: 0 0 auto;
     font-family: var(--mono); font-size: 10px; font-weight: 700;
@@ -301,6 +333,17 @@
   </div>
   <p class="mode-empty hidden" id="modeEmpty">No co-op games here yet — one's in the works. Check back soon.</p>
 
+  <div class="headcount-bar">
+    <label for="headcountInput">How many are playing?</label>
+    <div class="headcount-stepper">
+      <button type="button" id="hcDown" aria-label="Fewer players">−</button>
+      <input type="number" id="headcountInput" min="1" max="20" inputmode="numeric" placeholder="—">
+      <button type="button" id="hcUp" aria-label="More players">+</button>
+    </div>
+    <button type="button" class="ghost mini" id="hcClear">Clear</button>
+    <span class="tiny headcount-hint" id="headcountHint"></span>
+  </div>
+
   <div class="live-grid">
     <div class="card hot" data-mode="versus">
       <div class="row tight between" style="margin-bottom:4px">
@@ -335,7 +378,7 @@
         <span class="mode-badge versus">Versus</span>
       </div>
       <p class="hook">Everyone's a liar tonight. Vote to catch whose lie is whose.</p>
-      <p>Before playing, everyone quietly writes one true fact and one convincing lie about themselves. Each round surfaces one player's pair, and the room votes on which is the lie — score for spotting it, or for fooling everyone who got it wrong.</p>
+      <p>Before playing, everyone quietly writes two true facts and one convincing lie about themselves — the classic format. Each round surfaces one player's trio, and the room votes on which of the three is the lie — score for spotting it, or for fooling everyone who got it wrong.</p>
     </div>
 
     <div class="card hot" data-mode="versus">
@@ -467,7 +510,19 @@
         <span class="mode-badge coop">Co-op</span>
       </div>
       <p class="hook">A shared vault, a ticking clock, and nobody can crack it alone.</p>
-      <p>Every puzzle splits the room in two: one phone gets the rulebook, another gets their hands on the panel, and only talking it through out loud solves it — roles rotate so everyone gets both jobs. One shared clock, three shared strikes, no individual score. The room escapes together or not at all.</p>
+      <p>Every puzzle splits the room in two: one phone gets the rulebook, another gets their hands on the panel, and only talking it through out loud solves it — roles rotate so everyone gets both jobs. Pick from four maps of rising difficulty, from a quick 4-puzzle Gallery Heist to a 10-puzzle Lockdown. One shared clock, three shared strikes, no individual score. The room escapes together or not at all.</p>
+    </div>
+
+    <div class="card hot" data-mode="coop">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/vault-run.webp" alt="">
+          <h2>Vault Run</h2>
+        </div>
+        <span class="mode-badge coop">Co-op</span>
+      </div>
+      <p class="hook">Same wires and dials as Breach — but this time it's push-your-luck.</p>
+      <p>Clear a round of puzzles and the room gets a choice: go <strong>All In</strong> for a bigger, harder round — more puzzles, less time, and guards that force a hold-still freeze once you're deep enough — or <strong>Walk</strong> and bank the running total. All Ins stack your score round over round, but a bust (three strikes or the clock hitting zero) wipes out everything you haven't banked yet. Only a Walk locks a score in, including onto the Vault Run leaderboard.</p>
     </div>
 
     <div class="card hot" data-mode="coop">
@@ -479,19 +534,43 @@
         <span class="mode-badge coop">Co-op</span>
       </div>
       <p class="hook">One phone knows the target. Everyone else nudges toward it together.</p>
-      <p>One phone gets a secret spot on a spectrum — Overrated to Underrated, Hot to Cold — and gives the room one line pointing toward it. Everyone else tugs a shared dial their own way, and the room's score comes from how close the average lands. No one phone controls it; it's all tug-of-war consensus.</p>
+      <p>One phone gets a secret spot on a spectrum — Overrated to Underrated, Hot to Cold — and gives the room one line pointing toward it. The dial starts dead neutral, and everyone else's More/Less taps nudge that exact same needle — there's no averaging, it's one shared dial the whole room is pushing and pulling at once. Lock in once you're happy with where it landed; the round resolves the moment everyone has, or when the 60-second clock runs out.</p>
     </div>
 
-    <div class="card hot" data-mode="coop">
+    <div class="card hot" data-mode="versus">
       <div class="row tight between" style="margin-bottom:4px">
         <div class="row tight grow">
           <img class="game-icon" src="/assets/icons/hanabi.webp" alt="">
           <h2>Hanabi Night</h2>
         </div>
+        <span class="mode-badge versus">Versus</span>
+      </div>
+      <p class="hook">Headbandz, party-style. Everyone sees your item except you.</p>
+      <p>One player's on the clock each turn — their secret item lands on every other phone, never the TV, never their own screen. The room describes it out loud (no saying the word), the clock-holder blurts guesses, and taps Got it! to score and instantly flip to a new item, or Pass on a tough one. Whoever racks up the most correct guesses across their turns wins.</p>
+    </div>
+
+    <div class="card hot" data-mode="coop">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/saboteur.webp" alt="">
+          <h2>Secret Saboteur</h2>
+        </div>
         <span class="mode-badge coop">Co-op</span>
       </div>
-      <p class="hook">Everyone can see everyone else's hand. Except their own.</p>
-      <p>Every phone's own cards sit face-down to them and face-up to the whole room. Spend hint tokens to tell each other what's in their own hand, play a card blind to grow one of five shared fireworks, or discard for a hint token back. Three bad plays and the show's over — build all five colors to a perfect score together.</p>
+      <p class="hook">One phone already knows the answer. They just might not share it.</p>
+      <p>Everyone answers the same trivia question together to build toward a team quota — except one random phone secretly gets the real answer ahead of time and decides whether to blend in or quietly sink the room. Vote them out before the clock runs out, or they walk away with it.</p>
+    </div>
+
+    <div class="card hot" data-mode="versus">
+      <div class="row tight between" style="margin-bottom:4px">
+        <div class="row tight grow">
+          <img class="game-icon" src="/assets/icons/balance.webp" alt="">
+          <h2>Tower of Balance</h2>
+        </div>
+        <span class="mode-badge versus">Versus</span>
+      </div>
+      <p class="hook">Two teams, two beams, split screen. Whose tower gets there first?</p>
+      <p>Split into two teams of 2–5. Each team's phones tilt (or hold a button if sensors aren't your thing) and that team's own average tips their own beam — guide your ball into each glowing zone and hold it to bank a checkpoint. It's a straight race: first team to the checkpoint target wins, side by side on the big screen.</p>
     </div>
   </div>
 
@@ -511,7 +590,7 @@
     if (!picks.length) return;
     var first = picks[0];
     var rest = picks.slice(1).map(function (g) { return g.slug; });
-    location.href = '/' + first.slug + '/present.html' + (rest.length ? '?pl=' + rest.join(',') : '');
+    MLT.portalTo('/' + first.slug + '/present.html' + (rest.length ? '?pl=' + rest.join(',') : ''), first.slug);
   }
 
   (function initModeFilter() {
@@ -545,6 +624,82 @@
         applyFilter(btn.dataset.mode);
       });
     });
+  })();
+
+  /* ------------------------------------------------------------------ */
+  /* headcount fit — stated min/max on every card, plus live recommend/   */
+  /* flag badges once a headcount is entered. Slug is read straight off   */
+  /* each card's own icon src so no per-card markup edits were needed.    */
+  /* ------------------------------------------------------------------ */
+  (function initHeadcount() {
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.live-grid .card.hot[data-mode]'));
+    if (!cards.length || !window.MLT || !MLT.GAMES) return;
+
+    var HC_KEY = 'mlt.hub.headcount.v1';
+    var input = document.getElementById('headcountInput');
+    var hint = document.getElementById('headcountHint');
+    var upBtn = document.getElementById('hcUp');
+    var downBtn = document.getElementById('hcDown');
+    var clearBtn = document.getElementById('hcClear');
+    if (!input) return;
+
+    cards.forEach(function (card) {
+      var img = card.querySelector('.game-icon');
+      var m = img && img.getAttribute('src') && img.getAttribute('src').match(/icons\/([a-z0-9-]+)\.webp/);
+      card.dataset.slug = m ? m[1] : '';
+
+      var game = m ? MLT.gameInfo(m[1]) : null;
+      if (!game) return;
+      var head = card.querySelector('.row.tight.between');
+      if (head && !head.querySelector('.players-badge')) {
+        var pb = document.createElement('span');
+        pb.className = 'fit-badge players-badge';
+        pb.textContent = '👥 ' + game.min + (game.max !== game.min ? '–' + game.max : '');
+        head.appendChild(pb);
+      }
+    });
+
+    function render() {
+      var raw = (input.value || '').trim();
+      var n = raw ? parseInt(raw, 10) : 0;
+      try { localStorage.setItem(HC_KEY, raw); } catch (e) {}
+
+      var fits = { good: 0, low: 0, high: 0 };
+      cards.forEach(function (card) {
+        var game = MLT.gameInfo(card.dataset.slug);
+        card.classList.remove('fit-good', 'fit-low', 'fit-high');
+        var existing = card.querySelector('.fit-badge.fit-live');
+        if (existing) existing.parentNode.removeChild(existing);
+        if (!game || !n) return;
+
+        var fit = MLT.fitFor(game, n);
+        fits[fit] = (fits[fit] || 0) + 1;
+        card.classList.add('fit-' + fit);
+        var head = card.querySelector('.row.tight.between');
+        if (head) {
+          var b = document.createElement('span');
+          b.className = 'fit-badge fit-live fit-' + fit;
+          b.textContent = fit === 'good' ? '✓ good fit' : (fit === 'low' ? 'needs more' : 'too many');
+          head.appendChild(b);
+        }
+      });
+
+      if (!n) { hint.textContent = ''; return; }
+      hint.textContent = fits.good
+        ? 'Recommended for ' + n + ': ' + fits.good + ' of ' + cards.length + ' games light up below.'
+        : 'Nothing fits ' + n + ' exactly right now — the closest ones are still playable, just flagged.';
+    }
+
+    input.addEventListener('input', render);
+    upBtn.addEventListener('click', function () { input.value = Math.min(20, (parseInt(input.value, 10) || 0) + 1); render(); });
+    downBtn.addEventListener('click', function () { input.value = Math.max(1, (parseInt(input.value, 10) || 1) - 1); render(); });
+    clearBtn.addEventListener('click', function () { input.value = ''; render(); });
+
+    try {
+      var saved = localStorage.getItem(HC_KEY);
+      if (saved) input.value = saved;
+    } catch (e) {}
+    render();
   })();
 </script>
 </body>

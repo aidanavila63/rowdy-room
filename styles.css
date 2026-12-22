@@ -32,6 +32,7 @@
   --c7: #ff8a3d;
 
   --accent: var(--cyan);
+  --game-accent: var(--cyan);
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
   --sans: "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
@@ -404,6 +405,7 @@ button.danger { color: var(--magenta); border-color: rgba(255, 45, 149, 0.4); ba
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .chip.voted { border-color: var(--lime); box-shadow: 0 0 14px rgba(182, 255, 59, 0.28); }
+.chip.dim { opacity: 0.45; font-weight: 500; padding: 5px 12px; font-size: 12.5px; }
 .av {
   width: 26px; height: 26px; border-radius: 50%;
   display: grid; place-items: center;
@@ -615,6 +617,7 @@ button.danger { color: var(--magenta); border-color: rgba(255, 45, 149, 0.4); ba
 .awards { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 11px; }
 .award {
   position: relative;
+  overflow: hidden;
   padding: 14px 15px;
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--ac, var(--gold)) 42%, transparent);
@@ -770,6 +773,232 @@ body.has-host .wrap { padding-bottom: 96px; }
   84% { transform: translate(-1px, 1px); }
 }
 
+/* ---- per-game finale effects (celebrations.js) ----
+   one distinct DOM/canvas treatment per game, layered on top of (or in
+   place of) the shared confetti cannon above. All of it is skipped at the
+   JS level under reduced motion, and the blanket kill-switch at the
+   bottom of this file backstops any animation that still got created. */
+#mltFX2 { position: fixed; inset: 0; pointer-events: none; z-index: 9998; }
+
+.mlt-stamp {
+  position: fixed; top: 38%; left: 50%;
+  transform: translate(-50%, -50%) rotate(-8deg) scale(0.4);
+  font-family: var(--mono); font-weight: 800; letter-spacing: 0.08em;
+  font-size: clamp(32px, 7vw, 64px); text-transform: uppercase;
+  border: 6px solid currentColor; border-radius: 10px;
+  padding: 10px 28px; background: rgba(3, 6, 20, 0.55);
+  opacity: 0; z-index: 9999; pointer-events: none;
+}
+.mlt-stamp.mlt-stamp-go { animation: mlt-stamp-slam 0.45s cubic-bezier(.17,.89,.32,1.49) forwards; }
+@keyframes mlt-stamp-slam {
+  0% { opacity: 0; transform: translate(-50%, -220%) rotate(-8deg) scale(1.8); }
+  60% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(0.92); }
+  75% { transform: translate(-50%, -50%) rotate(-8deg) scale(1.04); }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(1); }
+}
+
+.mlt-term {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  font-family: var(--mono); font-size: clamp(20px, 4vw, 34px); font-weight: 700;
+  letter-spacing: 0.06em; white-space: pre;
+  border: 2px solid currentColor; border-radius: 8px;
+  padding: 14px 24px; background: rgba(3, 10, 8, 0.82);
+  z-index: 9999; opacity: 0; pointer-events: none;
+  box-shadow: 0 0 40px currentColor;
+}
+.mlt-term.mlt-term-go { animation: mlt-term-in 0.25s ease forwards; }
+.mlt-term.mlt-term-out { animation: mlt-term-outkf 0.5s ease forwards; }
+@keyframes mlt-term-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mlt-term-outkf { from { opacity: 1; } to { opacity: 0; } }
+
+.mlt-sweep { position: fixed; inset: 0; z-index: 9997; pointer-events: none; overflow: hidden; }
+.mlt-sweep-bar { position: absolute; top: 0; bottom: 0; width: 38%; filter: blur(18px); }
+.mlt-sweep-bar.a { left: -40%; animation: mlt-sweep-move 0.7s ease-in-out infinite alternate; }
+.mlt-sweep-bar.b { right: -40%; animation: mlt-sweep-move 0.7s ease-in-out infinite alternate-reverse; }
+@keyframes mlt-sweep-move { from { transform: translateX(0); } to { transform: translateX(140vw); } }
+
+.mlt-lights {
+  position: fixed; top: 14%; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 14px; z-index: 9999; pointer-events: none;
+}
+.mlt-light-dot {
+  width: 16px; height: 16px; border-radius: 50%; display: inline-block;
+  opacity: 0.15; animation: mlt-light-on 2.6s ease forwards;
+}
+@keyframes mlt-light-on {
+  0% { opacity: 0.15; box-shadow: 0 0 0 transparent; }
+  30% { opacity: 1; box-shadow: 0 0 18px 4px currentColor; }
+  100% { opacity: 1; box-shadow: 0 0 10px 2px currentColor; }
+}
+
+.mlt-flagwrap { position: fixed; bottom: 6%; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; width: 10px; height: 38vh; }
+.mlt-flagpole {
+  position: absolute; bottom: 0; left: 0; width: 4px; height: 100%;
+  background: linear-gradient(180deg, #d8d8d8, #8a8a8a); border-radius: 2px;
+  transform-origin: bottom center; animation: mlt-pole-rise 0.9s cubic-bezier(.2,.8,.2,1) both;
+}
+.mlt-flag {
+  position: absolute; bottom: 86%; left: 4px; width: 60px; height: 38px;
+  clip-path: polygon(0 0, 100% 15%, 0 100%); transform-origin: left center;
+  animation: mlt-flag-flutter 1.6s ease-in-out 0.9s both;
+}
+@keyframes mlt-pole-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes mlt-flag-flutter {
+  0% { opacity: 0; transform: scaleX(0) skewY(0deg); }
+  20% { opacity: 1; transform: scaleX(1) skewY(-6deg); }
+  40% { transform: scaleX(1) skewY(4deg); }
+  60% { transform: scaleX(1) skewY(-3deg); }
+  100% { transform: scaleX(1) skewY(0deg); }
+}
+
+.mlt-trophy {
+  position: fixed; bottom: -30%; left: 50%; transform: translateX(-50%);
+  font-size: clamp(60px, 14vw, 140px); z-index: 9999; pointer-events: none;
+  filter: drop-shadow(0 0 24px rgba(255, 210, 63, 0.8));
+  animation: mlt-trophy-rise 1.4s cubic-bezier(.17,.89,.32,1.25) forwards;
+}
+@keyframes mlt-trophy-rise {
+  0% { bottom: -30%; opacity: 0; }
+  70% { bottom: 32%; opacity: 1; }
+  100% { bottom: 28%; opacity: 1; }
+}
+
+.mlt-gavelwrap { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; }
+.mlt-gavel {
+  font-size: clamp(60px, 12vw, 120px); display: inline-block;
+  transform-origin: 70% 30%; animation: mlt-gavel-swing 0.8s cubic-bezier(.5,0,.6,1) both;
+}
+@keyframes mlt-gavel-swing {
+  0% { transform: rotate(-55deg); }
+  45% { transform: rotate(-55deg); }
+  55% { transform: rotate(8deg); }
+  62% { transform: rotate(0deg) scale(1.08); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.mlt-iris {
+  position: fixed; inset: 0; z-index: 9997; pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, transparent 0%, rgba(2,4,14,0.97) 1%);
+}
+.mlt-iris.mlt-iris-go { animation: mlt-iris-open 1.1s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes mlt-iris-open {
+  0% { background: radial-gradient(circle at 50% 42%, transparent 0%, rgba(2,4,14,0.97) 1%); }
+  100% { background: radial-gradient(circle at 50% 42%, transparent 46%, rgba(2,4,14,0.97) 70%); }
+}
+
+.mlt-doors { position: fixed; inset: 0; z-index: 9997; pointer-events: none; display: flex; }
+.mlt-door { width: 50%; height: 100%; box-shadow: inset 0 0 60px rgba(0,0,0,0.5); opacity: 0.95; }
+.mlt-door.l { border-right: 3px solid rgba(0,0,0,0.4); }
+.mlt-door.r { border-left: 3px solid rgba(0,0,0,0.4); }
+.mlt-doors.mlt-doors-go .mlt-door.l { animation: mlt-door-l 1.1s cubic-bezier(.6,0,.2,1) forwards; }
+.mlt-doors.mlt-doors-go .mlt-door.r { animation: mlt-door-r 1.1s cubic-bezier(.6,0,.2,1) forwards; }
+@keyframes mlt-door-l { from { transform: translateX(0); opacity: 0.95; } to { transform: translateX(-100%); opacity: 0; } }
+@keyframes mlt-door-r { from { transform: translateX(0); opacity: 0.95; } to { transform: translateX(100%); opacity: 0; } }
+
+.mlt-towers { position: fixed; bottom: 0; left: 0; right: 0; height: 40vh; z-index: 9996; pointer-events: none; }
+.mlt-tower { position: absolute; bottom: 0; width: 70px; height: 60%; transform: translateX(-50%); border-radius: 6px 6px 0 0; background: #556; }
+.mlt-tower.win { animation: mlt-tower-settle 0.6s cubic-bezier(.17,.89,.32,1.3) both; box-shadow: 0 0 30px currentColor; }
+.mlt-tower.lose { background: #3a3f52; animation: mlt-tower-fall 0.8s cubic-bezier(.5,0,.8,1) 0.2s both; }
+@keyframes mlt-tower-settle {
+  0% { transform: translateX(-50%) translateY(30px) scale(0.9); }
+  60% { transform: translateX(-50%) translateY(-10px) scale(1.04); }
+  100% { transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes mlt-tower-fall {
+  0% { transform: translateX(-50%) rotate(0deg); transform-origin: bottom center; opacity: 1; }
+  100% { transform: translateX(-50%) rotate(78deg) translateX(-40%); transform-origin: bottom center; opacity: 0.6; }
+}
+
+.mlt-scribble { position: fixed; inset: 0; z-index: 9999; pointer-events: none; width: 100%; height: 100%; }
+.mlt-scribble path { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- hub -> game arcade-row transition ----
+   leaving the arcade world for a game slides the camera sideways past a
+   row of cabinets, landing on the one matching the chosen game — its
+   screen lit with that game's own icon, the rest showing only idle
+   static — then a white zap sells the teleport right as the page
+   navigates. Entry plays a matching, much shorter zap-flash that fades
+   fast to reveal the game's OWN theme underneath, not another arcade
+   beat. */
+.mlt-arcaderow {
+  position: fixed; inset: 0; z-index: 10000; pointer-events: none;
+  display: flex; align-items: center; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 60%, #0d0a22 0%, #05040e 72%);
+}
+.mlt-cabinet-track { display: flex; gap: 28px; will-change: transform; padding: 0 40vw; }
+.mlt-cabinet { flex: 0 0 150px; display: flex; flex-direction: column; align-items: center; gap: 10px; opacity: 0.8; }
+.mlt-cabinet-target { opacity: 1; }
+.mlt-cab-screen {
+  width: 130px; height: 150px; border-radius: 10px;
+  background: linear-gradient(160deg, #141427, #090916);
+  border: 2px solid rgba(120, 190, 255, 0.28);
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.6), 0 0 18px rgba(34, 230, 255, 0.12);
+  overflow: hidden; position: relative;
+  display: flex; align-items: center; justify-content: center;
+}
+.mlt-cab-static {
+  position: absolute; inset: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(150, 190, 255, 0.07) 0px, rgba(150, 190, 255, 0.07) 2px, transparent 2px, transparent 4px);
+  animation: mlt-cab-flicker 0.6s steps(2) infinite;
+}
+@keyframes mlt-cab-flicker { 0%, 100% { opacity: 0.5; } 50% { opacity: 0.85; } }
+.mlt-cab-screen-live {
+  border-color: var(--cab-glow, #22e6ff);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.4), 0 0 34px color-mix(in srgb, var(--cab-glow, #22e6ff) 75%, transparent);
+  animation: mlt-cab-live-pulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes mlt-cab-live-pulse {
+  0% { box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.4), 0 0 24px color-mix(in srgb, var(--cab-glow, #22e6ff) 55%, transparent); }
+  100% { box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.4), 0 0 44px color-mix(in srgb, var(--cab-glow, #22e6ff) 90%, transparent); }
+}
+.mlt-cab-screen-live img { width: 72%; height: 72%; object-fit: contain; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cab-glow, #22e6ff) 70%, transparent)); }
+.mlt-cab-base {
+  width: 108px; height: 22px; border-radius: 6px;
+  background: linear-gradient(180deg, #1b1b30, #0c0c18);
+  border: 1px solid rgba(120, 190, 255, 0.18);
+}
+
+.mlt-zap { position: fixed; inset: 0; z-index: 10001; pointer-events: none; opacity: 0; }
+.mlt-zap-active { animation: mlt-zap-pop 0.4s ease-out forwards; }
+.mlt-zap-entry { opacity: 1; background: radial-gradient(circle at 50% 50%, #ffffff 0%, transparent 72%); animation: mlt-zap-fade 0.42s ease-out forwards; }
+@keyframes mlt-zap-pop { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mlt-zap-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---- per-game theme ----
+   once a player is actually inside a game (not the hub), its background,
+   hairlines and secondary panels pick up that game's own color instead
+   of the arcade's blanket cyan, so the whole lobby/play screen reads as
+   that game's world. Deliberately a SEPARATE variable from --accent:
+   --accent is already owned at runtime by each game's own JS (a
+   player's chosen avatar color, celebration states), so overloading it
+   here would just get stomped — --game-accent is stylesheet-only and
+   never touched by JS. The hub itself declares none of these, so it
+   keeps its plain cyan identity. */
+[data-game] {
+  --bg: color-mix(in srgb, var(--game-accent) 5%, #05040e);
+  --bg-2: color-mix(in srgb, var(--game-accent) 10%, #0a0718);
+  --line: color-mix(in srgb, var(--game-accent) 30%, rgba(120, 190, 255, 0.22));
+}
+[data-game="would-you-rather"]  { --game-accent: #ff6a2d; }
+[data-game="two-truths"]        { --game-accent: #ff2d95; }
+[data-game="hill-to-die-on"]    { --game-accent: #b6ff3b; }
+[data-game="hometown-trivia"]   { --game-accent: #ffd23f; }
+[data-game="confidently-wrong"] { --game-accent: #ff5c5c; }
+[data-game="group-brain"]       { --game-accent: #9d6bff; }
+[data-game="doodle-chain"]      { --game-accent: #3dff9e; }
+[data-game="speed-sketch"]      { --game-accent: #2bffe0; }
+[data-game="taboo-chain"]       { --game-accent: #ff3b7a; }
+[data-game="fibbers-court"]     { --game-accent: #7b6bff; }
+[data-game="tier-list-live"]    { --game-accent: #ffb23f; }
+[data-game="alibi"]             { --game-accent: #4a8cff; }
+[data-game="breach"]            { --game-accent: #3dffc8; }
+[data-game="vault-run"]         { --game-accent: #e8b23f; }
+[data-game="wavelength"]        { --game-accent: #2da8ff; }
+[data-game="hanabi"]            { --game-accent: #ff6fae; }
+[data-game="saboteur"]          { --game-accent: #e84a3f; }
+[data-game="balance"]           { --game-accent: #5ad1c5; }
+
 /* ---- connection buffering strip ----
    a brief network hiccup or a host resyncing state used to just leave the
    status pill quietly reading "Reconnecting…" while everything else sat
@@ -810,8 +1039,8 @@ body.conn-issue .pill[data-s] { animation: conn-pill-glow 1.3s ease-in-out infin
 /* a light sweeping across each award card once, like foil catching the
    light — reads as a premium "you earned this" touch rather than a plain
    fade-in, and costs nothing extra to trigger since it rides the same
-   entrance the card already gets */
-.award { position: relative; overflow: hidden; }
+   entrance the card already gets (position/overflow for this now live on
+   the base .award rule above) */
 .award::after {
   content: "";
   position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
@@ -986,6 +1215,94 @@ body.conn-issue .pill[data-s] { animation: conn-pill-glow 1.3s ease-in-out infin
   .recap-overlay { padding: 14px 12px calc(16px + env(safe-area-inset-bottom)); }
   .recap-close { top: 12px; right: 12px; }
   .recap-cover h1 { font-size: 28px; }
+}
+
+/* ============================================================
+   UNIVERSAL ROLE-BRIEFING + READY-UP
+   Self-mounted on both the host's TV and each phone by MLT.Briefing
+   (ui.js) — works on every game with no per-game markup. The TV side is
+   a "getting the room ready" overlay listing each human player with a
+   ready/waiting chip; the phone side is a short rules card with a Ready
+   button, auto-skipped after a player's own device has seen this exact
+   game a few times.
+   ============================================================ */
+.mlt-brief-overlay {
+  position: fixed; inset: 0; z-index: 78;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  background: rgba(3, 6, 20, 0.78);
+  backdrop-filter: blur(4px);
+  animation: screen-enter 0.35s cubic-bezier(0.16, 0.84, 0.28, 1) both;
+}
+.mlt-brief-card {
+  width: 100%; max-width: 460px;
+  background: var(--bg-2);
+  border: 1px solid rgba(34, 230, 255, 0.38);
+  box-shadow: 0 0 44px rgba(34, 230, 255, 0.16);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+}
+.mlt-brief-emoji { font-size: 42px; line-height: 1; margin-bottom: 8px; }
+.mlt-brief-card h2 { margin: 2px 0 2px; }
+.mlt-brief-rules {
+  text-align: left; margin: 16px 0 18px; padding: 0; list-style: none;
+}
+.mlt-brief-rules li {
+  position: relative; padding-left: 20px; margin: 9px 0;
+  color: var(--dim); font-size: 14px; line-height: 1.5;
+}
+.mlt-brief-rules li::before { content: '▸'; position: absolute; left: 0; color: var(--cyan); }
+.mlt-brief-skipnote { color: var(--dimmer); font-size: 12px; margin-top: 2px; }
+
+/* TV-side ready-up panel */
+.mlt-ready-overlay {
+  position: fixed; inset: 0; z-index: 76;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(1000px 600px at 50% -10%, rgba(34, 230, 255, 0.12), transparent 60%),
+    rgba(3, 6, 20, 0.86);
+  animation: screen-enter 0.35s cubic-bezier(0.16, 0.84, 0.28, 1) both;
+}
+.mlt-ready-card {
+  width: 100%; max-width: 560px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 26px;
+  text-align: center;
+}
+.mlt-ready-count {
+  font-family: var(--mono); font-size: 14px; color: var(--dimmer); margin: 4px 0 16px;
+}
+.mlt-ready-grid {
+  display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-bottom: 18px;
+}
+.mlt-ready-chip {
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 7px 14px 7px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13.5px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+.mlt-ready-chip .mark {
+  font-family: var(--mono); font-size: 12px; width: 1.3em; text-align: center;
+  color: var(--dimmer);
+}
+.mlt-ready-chip.ready {
+  border-color: var(--lime);
+  box-shadow: 0 0 14px rgba(182, 255, 59, 0.22);
+  background: rgba(182, 255, 59, 0.06);
+}
+.mlt-ready-chip.ready .mark { color: var(--lime); }
+.mlt-ready-chip.waiting .mark { animation: brief-pulse 1.4s ease-in-out infinite; }
+@keyframes brief-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.mlt-ready-forcehint { color: var(--dimmer); font-size: 12.5px; margin-bottom: 10px; }
+
+@media (max-width: 620px) {
+  .mlt-brief-card, .mlt-ready-card { padding: 18px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

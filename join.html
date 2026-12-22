@@ -140,7 +140,7 @@
       status.className = 'code-status ok';
       status.textContent = "Found it \u2014 that's " + (MLT.gameInfo(msg.slug) ? MLT.gameInfo(msg.slug).name : msg.slug) + '. Taking you there…';
       setTimeout(function () {
-        location.href = '/' + msg.slug + '/?r=' + code + transportParams();
+        MLT.portalTo('/' + msg.slug + '/?r=' + code + transportParams(), msg.slug);
       }, 350);
     });
     lookupTimer = setTimeout(function () {
@@ -176,7 +176,7 @@
         ]),
         el('button', {
           class: 'big', style: 'width:auto;padding-left:24px;padding-right:24px', text: 'Join',
-          onclick: function () { location.href = '/' + r.slug + '/?r=' + r.code + transportParams(); }
+          onclick: function (ev) { MLT.portalTo('/' + r.slug + '/?r=' + r.code + transportParams(), r.slug); }
         })
       ]);
       list.appendChild(row);

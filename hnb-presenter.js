@@ -2,8 +2,6 @@
   var $ = MLT.$, el = MLT.el, show = MLT.show, avatar = MLT.avatar, A = MLT.audio;
   var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SAVE = 'hnb.host.v1';
-  var H = MLT.Hanabi;
-  var COLOR_DOT = { red: '🔴', yellow: '🟡', green: '🟢', blue: '🔵', white: '⚪' };
 
   /* ------------------------------------------------------------------ */
   /* state                                                               */
@@ -11,26 +9,23 @@
   function blankGame() {
     return {
       code: randomCode(), seq: 0, phase: 'lobby',
-      players: [], turnOrder: [], turnIndex: 0,
-      deck: [], hands: {}, hintsRevealed: {},
-      stacks: { red: 0, yellow: 0, green: 0, blue: 0, white: 0 },
-      hintTokens: H.MAX_HINTS, strikes: 0, discardCount: 0,
-      finalTurnsLeft: null, result: null, lastAction: null,
-      host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {},
+      turnsPerPlayer: 2, secs: 60,
+      order: [], turnIndex: -1, totalTurns: 0, usedItems: [],
+      current: null, lastTurn: null, scores: {},
+      players: [], host: null, lastCmd: 0, lastActivity: Date.now(), lastSeenAt: {},
       vis: 'public', pending: []
     };
   }
 
   var saved = MLT.store(SAVE);
   var G = saved || blankGame();
-  if (!G.turnOrder) G.turnOrder = [];
-  if (!G.hands) G.hands = {};
-  if (!G.hintsRevealed) G.hintsRevealed = {};
-  if (!G.stacks) G.stacks = { red: 0, yellow: 0, green: 0, blue: 0, white: 0 };
-  if (G.hintTokens === undefined) G.hintTokens = H.MAX_HINTS;
-  if (G.strikes === undefined) G.strikes = 0;
-  if (G.discardCount === undefined) G.discardCount = 0;
-  if (G.finalTurnsLeft === undefined) G.finalTurnsLeft = null;
+  if (!G.scores) G.scores = {};
+  if (!G.usedItems) G.usedItems = [];
+  if (!G.order) G.order = [];
+  if (G.turnIndex === undefined) G.turnIndex = -1;
+  if (!G.totalTurns) G.totalTurns = 0;
+  if (!G.turnsPerPlayer) G.turnsPerPlayer = 2;
+  if (!G.secs) G.secs = 60;
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
@@ -41,6 +36,8 @@
 
   var wantNew = MLT.qs('new') === '1';
   var wantVis = MLT.qs('vis');
+  var PLAYLIST = (MLT.qs('pl') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var PLAYLIST_MODE = MLT.qs('auto') === '1' || PLAYLIST.length > 0;
   if (wantNew) {
     try {
       var keep = ['bus', 'relay'].map(function (k) {
@@ -103,17 +100,20 @@
 
   function newRoom(forceCode, vis) {
     teardownBus(true);
+    clearInterval(clockTimer);
     G.code = (typeof forceCode === 'string' && /^[A-Z0-9]{4}$/.test(forceCode)) ? forceCode : randomCode();
     G.vis = (vis === 'public' || vis === 'private') ? vis : (G.vis || 'public');
     G.seq = 0;
     G.phase = 'lobby';
+    G.order = [];
+    G.turnIndex = -1;
+    G.totalTurns = 0;
+    G.usedItems = [];
+    G.current = null;
+    G.lastTurn = null;
+    G.scores = {};
     G.players = [];
     G.pending = [];
-    G.turnOrder = []; G.turnIndex = 0;
-    G.deck = []; G.hands = {}; G.hintsRevealed = {};
-    G.stacks = { red: 0, yellow: 0, green: 0, blue: 0, white: 0 };
-    G.hintTokens = H.MAX_HINTS; G.strikes = 0; G.discardCount = 0;
-    G.finalTurnsLeft = null; G.result = null; G.lastAction = null;
     G.host = null;
     G.lastCmd = 0;
     G.lastActivity = Date.now();
@@ -131,6 +131,7 @@
 
   function closeRoom(reason) {
     teardownBus(true);
+    clearInterval(clockTimer);
     MLT.store(SAVE, null);
     saved = null;
     G = blankGame();
@@ -149,11 +150,11 @@
   function enterRoom() {
     connect();
     startAnnouncing();
-    show(G.phase === 'playing' ? 'table' : G.phase === 'final' ? 'final' : 'lobby');
+    show(G.phase === 'turn' || G.phase === 'turnEnd' ? 'turn' : G.phase === 'final' ? 'final' : 'lobby');
     renderAll();
     makeQR();
+    if (G.phase === 'turn') runClock();
     broadcast(true);
-    if (G.phase === 'playing') sendAllHands();
     A.ready();
     A.music(G.phase === 'lobby' ? 'lobby' : 'round');
   }
@@ -165,7 +166,7 @@
     if (resumable) {
       var n = saved.players.length;
       $('#btnResume').textContent = 'Resume room ' + saved.code + ' · ' + n + ' player' + (n === 1 ? '' : 's');
-      $('#startHint').textContent = 'Creating a new room clears the players and the show. Nothing carries over either way.';
+      $('#startHint').textContent = 'Creating a new room clears the players and the score. Nothing carries over either way.';
     } else {
       $('#startHint').textContent = '';
     }
@@ -183,38 +184,35 @@
     }
   });
 
+  function scoreRows() {
+    return G.players.map(function (p) { return { id: p.id, name: p.name, pts: G.scores[p.id] || 0 }; });
+  }
+
   function publicState() {
     var s = {
       phase: G.phase,
       players: G.players.map(function (p) { return { id: p.id, name: p.name, emoji: p.emoji, color: p.color }; }),
-      host: G.host || null
+      host: G.host || null,
+      scores: scoreRows()
     };
-    if (G.phase === 'playing') {
-      s.turnOrder = G.turnOrder;
-      s.turnPlayerId = G.turnOrder[G.turnIndex];
-      s.deckCount = G.deck.length;
-      s.hintTokens = G.hintTokens;
-      s.maxHints = H.MAX_HINTS;
-      s.strikes = G.strikes;
-      s.maxStrikes = H.MAX_STRIKES;
-      s.stacks = G.stacks;
-      s.discardCount = G.discardCount;
-      s.finalTurnsLeft = G.finalTurnsLeft;
-      s.lastAction = G.lastAction;
+    if (G.phase === 'turn' && G.current) {
+      s.turnIndex = G.turnIndex;
+      s.totalTurns = G.totalTurns;
+      s.clockId = G.current.playerId;
+      s.clockName = nameOf(G.current.playerId);
+      s.turnScore = G.current.score;
+      s.lockAt = G.current.lockAt;
+      s.startedAt = G.current.startedAt;
+    } else if (G.phase === 'turnEnd' && G.lastTurn) {
+      s.turnIndex = G.turnIndex;
+      s.totalTurns = G.totalTurns;
+      s.lastClockId = G.lastTurn.playerId;
+      s.lastClockName = nameOf(G.lastTurn.playerId);
+      s.lastScore = G.lastTurn.score;
     } else if (G.phase === 'final') {
-      s.stacks = G.stacks;
-      s.score = score();
-      s.rating = H.ratingFor(score());
-      s.result = G.result;
-      s.strikes = G.strikes;
+      s.rating = MLT.Hanabi.ratingFor(scoreRows().reduce(function (best, r) { return Math.max(best, r.pts); }, 0));
     }
     return s;
-  }
-
-  function score() {
-    var total = 0;
-    H.COLORS.forEach(function (c) { total += G.stacks[c] || 0; });
-    return total;
   }
 
   function playerById(id) {
@@ -236,8 +234,8 @@
     if (i < 0) return;
     var q = G.pending[i];
     G.pending.splice(i, 1);
-    if (G.players.length >= 6) { if (bus) bus.send({ t: 'full', to: id }); save(); renderLobby(); return; }
-    G.players.push({ id: q.id, name: q.name, pts: 0, emoji: q.emoji || '', color: q.color || '' });
+    if (G.players.length >= 10) { if (bus) bus.send({ t: 'full', to: id }); save(); renderLobby(); return; }
+    G.players.push({ id: q.id, name: q.name, emoji: q.emoji || '', color: q.color || '' });
     A.sfx('join');
     save(); renderAll(); broadcast(true);
   }
@@ -250,170 +248,108 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* dealing + per-player hand delivery — the one part of this game       */
-  /* that can't ride the normal shared public broadcast, since every       */
-  /* player needs a DIFFERENT view: full detail on everyone else's hand,   */
-  /* hint-only knowledge about their own. Sent point-to-point, re-sent      */
-  /* after every action and on reconnect, same pattern as Breach's 'role'. */
+  /* item pool                                                           */
   /* ------------------------------------------------------------------ */
-  function dealHands() {
-    var order = H.shuffle(G.players.map(function (p) { return p.id; }));
-    var deck = H.shuffle(H.buildDeck());
-    var handSize = H.handSizeFor(G.players.length);
-    var hands = {}, hintsRevealed = {};
-    order.forEach(function (id) {
-      hands[id] = [];
-      hintsRevealed[id] = [];
-      for (var i = 0; i < handSize; i++) {
-        hands[id].push(deck.pop());
-        hintsRevealed[id].push({ colorKnown: null, numberKnown: null });
-      }
-    });
-    G.turnOrder = order;
-    G.deck = deck;
-    G.hands = hands;
-    G.hintsRevealed = hintsRevealed;
+  var ALL_ITEMS = MLT.Hanabi.allItems();
+  function drawItem() {
+    var remaining = ALL_ITEMS.filter(function (it) { return G.usedItems.indexOf(it) < 0; });
+    if (!remaining.length) {
+      /* exhausted the whole pool in one very long session — allow repeats,
+         just never the item that's currently in play */
+      remaining = ALL_ITEMS.filter(function (it) { return !G.current || it !== G.current.item; });
+      G.usedItems = [];
+    }
+    var pick = remaining[Math.floor(Math.random() * remaining.length)];
+    G.usedItems.push(pick);
+    return pick;
   }
 
-  function sendHandsTo(id) {
-    if (!bus) return;
-    var mine = G.hands[id].map(function (card, i) {
-      if (!card) return null;
-      return { id: card.id, colorKnown: G.hintsRevealed[id][i].colorKnown, numberKnown: G.hintsRevealed[id][i].numberKnown };
-    });
-    var others = {};
+  function sendItemToOthers() {
+    if (!bus || !G.current) return;
     G.players.forEach(function (p) {
-      if (p.id === id) return;
-      others[p.id] = (G.hands[p.id] || []).map(function (card, i) {
-        if (!card) return null;
-        return { id: card.id, color: card.color, number: card.number, colorKnown: G.hintsRevealed[p.id][i].colorKnown, numberKnown: G.hintsRevealed[p.id][i].numberKnown };
-      });
+      if (p.id === G.current.playerId) return;
+      bus.send({ t: 'item', to: p.id, item: G.current.item, startedAt: G.current.startedAt });
     });
-    bus.send({ t: 'hands', to: id, mine: mine, others: others });
-  }
-  function sendAllHands() {
-    G.players.forEach(function (p) { sendHandsTo(p.id); });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* game flow                                                           */
   /* ------------------------------------------------------------------ */
   function startGame() {
-    if (G.players.length < 2) return;
-    dealHands();
-    G.phase = 'playing';
-    G.turnIndex = 0;
-    G.stacks = { red: 0, yellow: 0, green: 0, blue: 0, white: 0 };
-    G.hintTokens = H.MAX_HINTS;
-    G.strikes = 0;
-    G.discardCount = 0;
-    G.finalTurnsLeft = null;
-    G.result = null;
-    G.lastAction = { text: 'The show begins — ' + nameOf(G.turnOrder[0]) + ' goes first.' };
+    MLT.Ambient.stop();
+    G.turnsPerPlayer = parseInt($('#turns').value, 10) || 2;
+    G.secs = parseInt($('#secs').value, 10) || 60;
+    G.order = MLT.Hanabi.shuffle(G.players.map(function (p) { return p.id; }));
+    G.turnIndex = -1;
+    G.totalTurns = G.order.length * G.turnsPerPlayer;
+    G.usedItems = [];
+    G.scores = {};
+    G.players.forEach(function (p) { G.scores[p.id] = 0; });
     save();
-    show('table');
-    renderTable();
-    broadcast(true);
-    sendAllHands();
     A.ready();
     A.sfx('start');
     A.music('round');
+    nextTurn();
   }
 
-  function drawReplacement(id, index) {
-    if (G.deck.length) {
-      G.hands[id][index] = G.deck.pop();
-      G.hintsRevealed[id][index] = { colorKnown: null, numberKnown: null };
-      if (!G.deck.length && G.finalTurnsLeft === null) {
-        G.finalTurnsLeft = G.players.length; /* everyone, including the next player, gets one last go */
-      }
-    } else {
-      G.hands[id][index] = null;
-      G.hintsRevealed[id][index] = { colorKnown: null, numberKnown: null };
+  function nextTurn(skipGuard) {
+    skipGuard = skipGuard || 0;
+    G.turnIndex++;
+    if (G.turnIndex >= G.totalTurns || G.players.length < 2) { finishGame(); return; }
+    var candidateId = G.order[G.turnIndex % G.order.length];
+    if (!playerById(candidateId)) {
+      if (skipGuard > G.totalTurns + 5) { finishGame(); return; } /* safety valve */
+      nextTurn(skipGuard + 1);
+      return;
     }
+    var item = drawItem();
+    G.current = { playerId: candidateId, item: item, score: 0, startedAt: Date.now(), lockAt: Date.now() + G.secs * 1000 };
+    G.phase = 'turn';
+    save();
+    show('turn');
+    renderTurn();
+    broadcast(true);
+    sendItemToOthers();
+    runClock();
+    A.sfx('start');
   }
 
-  function advanceTurn() {
-    if (G.finalTurnsLeft !== null) {
-      G.finalTurnsLeft--;
-      if (G.finalTurnsLeft <= 0) { finishGame('complete'); return; }
-    }
-    if (G.strikes >= H.MAX_STRIKES) { finishGame('strikes'); return; }
-    if (score() >= 25) { finishGame('perfect'); return; }
-    G.turnIndex = (G.turnIndex + 1) % G.turnOrder.length;
+  function registerGuess(correct) {
+    if (G.phase !== 'turn' || !G.current) return;
+    if (correct) G.current.score++;
+    G.current.item = drawItem();
+    save();
+    renderTurn();
+    broadcast(true);
+    sendItemToOthers();
+    A.sfx(correct ? 'winner' : 'blip');
   }
 
-  function finishGame(result) {
+  function endTurn() {
+    if (G.phase !== 'turn' || !G.current) return;
+    clearInterval(clockTimer);
+    var playerId = G.current.playerId, score = G.current.score;
+    G.scores[playerId] = (G.scores[playerId] || 0) + score;
+    G.lastTurn = { playerId: playerId, score: score };
+    G.current = null;
+    G.phase = 'turnEnd';
+    save();
+    show('turn');
+    renderTurn();
+    broadcast(true);
+    A.sfx(score >= 5 ? 'winner' : 'reveal');
+  }
+
+  function finishGame() {
+    clearInterval(clockTimer);
     G.phase = 'final';
-    G.result = result;
+    G.current = null;
     save();
     show('final');
     renderFinal();
     broadcast(true);
-    A.sfx(result === 'perfect' ? 'gameover' : (result === 'strikes' ? 'bye' : 'reveal'));
-    A.music(result === 'strikes' ? null : 'victory');
-  }
-
-  function doHint(fromId, toId, kind, value) {
-    if (G.phase !== 'playing' || G.turnOrder[G.turnIndex] !== fromId) return;
-    if (fromId === toId || !playerById(toId)) return;
-    if (G.hintTokens <= 0) return;
-    var hand = G.hands[toId];
-    var idx = H.hintMatches(hand, kind, value);
-    if (!idx) return;
-    idx.forEach(function (i) {
-      if (kind === 'color') G.hintsRevealed[toId][i].colorKnown = value;
-      else G.hintsRevealed[toId][i].numberKnown = value;
-    });
-    G.hintTokens--;
-    var valueLabel = kind === 'color' ? (COLOR_DOT[value] || value) + ' ' + value : 'all ' + value + 's';
-    G.lastAction = { text: nameOf(fromId) + ' told ' + nameOf(toId) + ' about their ' + valueLabel + ' (' + idx.length + ' card' + (idx.length === 1 ? '' : 's') + ').' };
-    advanceTurn();
-    save();
-    renderAll();
-    broadcast(true);
-    sendHandsTo(toId);
-    A.sfx('pick');
-  }
-
-  function doPlay(fromId, index) {
-    if (G.phase !== 'playing' || G.turnOrder[G.turnIndex] !== fromId) return;
-    var card = G.hands[fromId][index];
-    if (!card) return;
-    var needed = (G.stacks[card.color] || 0) + 1;
-    var ok = card.number === needed;
-    if (ok) {
-      G.stacks[card.color] = card.number;
-      if (card.number === 5 && G.hintTokens < H.MAX_HINTS) G.hintTokens++;
-      G.lastAction = { text: nameOf(fromId) + ' played a ' + (COLOR_DOT[card.color] || '') + ' ' + card.number + ' — the ' + card.color + ' stack is now at ' + card.number + '!' };
-      A.sfx(card.number === 5 ? 'winner' : 'reveal');
-    } else {
-      G.strikes++;
-      G.discardCount++;
-      G.lastAction = { text: nameOf(fromId) + ' misplayed a ' + (COLOR_DOT[card.color] || '') + ' ' + card.number + ' — strike ' + G.strikes + ' / ' + H.MAX_STRIKES + '.' };
-      A.sfx('buzz');
-    }
-    drawReplacement(fromId, index);
-    advanceTurn();
-    save();
-    renderAll();
-    broadcast(true);
-    sendAllHands();
-  }
-
-  function doDiscard(fromId, index) {
-    if (G.phase !== 'playing' || G.turnOrder[G.turnIndex] !== fromId) return;
-    if (G.hintTokens >= H.MAX_HINTS) return; /* no point discarding at full tokens */
-    var card = G.hands[fromId][index];
-    if (!card) return;
-    G.hintTokens = Math.min(H.MAX_HINTS, G.hintTokens + 1);
-    G.discardCount++;
-    G.lastAction = { text: nameOf(fromId) + ' discarded a ' + (COLOR_DOT[card.color] || '') + ' ' + card.number + ' for a hint token back.' };
-    drawReplacement(fromId, index);
-    advanceTurn();
-    save();
-    renderAll();
-    broadcast(true);
-    sendAllHands();
-    A.sfx('whoosh');
+    A.sfx('gameover');
+    A.music('victory');
   }
 
   /* ------------------------------------------------------------------ */
@@ -429,14 +365,12 @@
         if (m.emoji !== undefined) p.emoji = m.emoji;
         if (m.color !== undefined) p.color = m.color;
         save(); renderAll(); broadcast(true);
-        if (G.phase === 'playing') sendHandsTo(m.from);
+        if (G.phase === 'turn' && G.current && m.from !== G.current.playerId) {
+          if (bus) bus.send({ t: 'item', to: m.from, item: G.current.item, startedAt: G.current.startedAt });
+        }
         return;
       }
-      if (G.players.length >= 6) {
-        if (bus) bus.send({ t: 'full', to: m.from });
-        return;
-      }
-      if (G.phase !== 'lobby') {
+      if (G.players.length >= 10) {
         if (bus) bus.send({ t: 'full', to: m.from });
         return;
       }
@@ -449,32 +383,25 @@
         if (bus) bus.send({ t: 'pending', to: m.from });
         return;
       }
-      G.players.push({ id: m.from, name: String(m.name).slice(0, 18), pts: 0, emoji: m.emoji || '', color: m.color || '' });
+      G.players.push({ id: m.from, name: String(m.name).slice(0, 18), emoji: m.emoji || '', color: m.color || '' });
       A.sfx('join');
       save(); renderAll(); broadcast(true);
 
     } else if (m.t === 'bye') {
       var i = indexOfPlayer(m.from);
       if (i >= 0) {
-        var wasCurrent = G.phase === 'playing' && G.turnOrder[G.turnIndex] === m.from;
+        var wasClock = G.phase === 'turn' && G.current && m.from === G.current.playerId;
         G.players.splice(i, 1);
         if (G.host === m.from) G.host = null;
         if (G.players.length === 0) { closeRoom('Everyone left — room closed'); return; }
-        A.sfx('bye');
-        if (G.phase === 'playing') {
-          var ti = G.turnOrder.indexOf(m.from);
-          if (ti >= 0) {
-            G.turnOrder.splice(ti, 1);
-            if (ti < G.turnIndex || (ti === G.turnIndex && wasCurrent)) {
-              G.turnIndex = G.turnIndex % Math.max(1, G.turnOrder.length);
-            }
-          }
-          delete G.hands[m.from];
-          delete G.hintsRevealed[m.from];
-          if (G.turnOrder.length < 2) { save(); finishGame('abandoned'); return; }
+        A.sfx('bye'); save();
+        if (wasClock) {
+          if (G.players.length < 2) { finishGame(); return; }
+          endTurn();
+          nextTurn();
+        } else {
+          renderAll(); broadcast(true);
         }
-        save(); renderAll(); broadcast(true);
-        if (G.phase === 'playing') sendAllHands();
       } else {
         var pi = indexOfPending(m.from);
         if (pi >= 0) { G.pending.splice(pi, 1); save(); renderLobby(); }
@@ -486,27 +413,18 @@
       G.lastCmd = m.n;
       save();
       if (m.do === 'start' && G.phase === 'lobby' && G.players.length >= 2) startGame();
-      else if (m.do === 'again' && G.phase === 'final') resetToLobby();
+      else if (m.do === 'next' && G.phase === 'turnEnd') nextTurn();
 
-    } else if (m.t === 'hint') {
-      doHint(m.from, m.to, m.kind, m.value);
-    } else if (m.t === 'play') {
-      doPlay(m.from, m.index);
-    } else if (m.t === 'discard') {
-      doDiscard(m.from, m.index);
+    } else if (m.t === 'got') {
+      if (G.phase !== 'turn' || !G.current) return;
+      if (m.from !== G.current.playerId) return;
+      registerGuess(true);
+
+    } else if (m.t === 'pass') {
+      if (G.phase !== 'turn' || !G.current) return;
+      if (m.from !== G.current.playerId) return;
+      registerGuess(false);
     }
-  }
-
-  function resetToLobby() {
-    G.phase = 'lobby';
-    G.turnOrder = []; G.turnIndex = 0;
-    G.deck = []; G.hands = {}; G.hintsRevealed = {};
-    G.stacks = { red: 0, yellow: 0, green: 0, blue: 0, white: 0 };
-    G.hintTokens = H.MAX_HINTS; G.strikes = 0; G.discardCount = 0;
-    G.finalTurnsLeft = null; G.result = null; G.lastAction = null;
-    save();
-    show('lobby'); renderLobby(); broadcast(true);
-    A.music('lobby');
   }
 
   /* ------------------------------------------------------------------ */
@@ -530,6 +448,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('hanabi');
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
       tiles.innerHTML = '';
@@ -563,10 +482,10 @@
     });
     renderHostPick();
     $('#pcount').textContent = '(' + G.players.length + ')';
-    $('#btnStart').disabled = G.players.length < 2 || G.players.length > 6;
+    $('#btnStart').disabled = G.players.length < 2;
     $('#lobbyHint').textContent = G.players.length < 2
-      ? 'Waiting for people to join… you need 2 to 6.'
-      : (G.players.length > 6 ? 'Hanabi tops out at 6 players for this room.' : 'Everyone in? Hit start.');
+      ? 'Waiting for people to join… you need at least 2.'
+      : 'Everyone in? Hit start.';
   }
 
   function renderHostPick() {
@@ -585,68 +504,83 @@
       wrap.appendChild(el('button', { class: 'ghost mini', text: 'None', onclick: function () { G.host = null; save(); renderLobby(); broadcast(true); } }));
     }
     $('#hostPickHint').textContent = G.host
-      ? nameOf(G.host) + "'s phone can now start the show — you can walk away from this screen."
-      : 'Tap a name to hand the start button to that phone.';
+      ? nameOf(G.host) + "'s phone can now drive the lobby — you can walk away from this screen."
+      : 'Tap a name to hand lobby control to that phone.';
   }
 
-  function renderTable() {
-    var stackRow = $('#stackRow');
-    stackRow.innerHTML = '';
-    H.COLORS.forEach(function (c) {
-      stackRow.appendChild(el('div', { class: 'hnb-stackcol' }, [
-        el('div', { class: 'hnb-dot', text: COLOR_DOT[c] }),
-        el('div', { class: 'hnb-stacknum', text: String(G.stacks[c] || 0) })
-      ]));
-    });
-    $('#hintTokens').textContent = G.hintTokens + ' / ' + H.MAX_HINTS;
-    var strikesBox = $('#strikesDisplay');
-    strikesBox.innerHTML = '';
-    for (var i = 0; i < H.MAX_STRIKES; i++) strikesBox.appendChild(el('i', { class: i < G.strikes ? 'lit' : '', text: '✕' }));
-    $('#deckCount').textContent = G.deck.length;
-    $('#turnName').textContent = nameOf(G.turnOrder[G.turnIndex]);
-    $('#lastAction').textContent = G.lastAction ? G.lastAction.text : '';
-    $('#finalTurnsNote').classList.toggle('hidden', G.finalTurnsLeft === null);
-    if (G.finalTurnsLeft !== null) $('#finalTurnsNote').textContent = 'Deck\u2019s out \u2014 ' + G.finalTurnsLeft + ' turn' + (G.finalTurnsLeft === 1 ? '' : 's') + ' left.';
-
-    var box = $('#tablePlayers');
-    box.innerHTML = '';
-    G.players.forEach(function (p, i) {
-      var isTurn = G.turnOrder[G.turnIndex] === p.id;
-      var hand = (G.hands[p.id] || []).map(function (card) {
-        if (!card) return el('span', { class: 'hnb-cardmini empty' });
-        return el('span', { class: 'hnb-cardmini', style: 'border-color:' + colorHex(card.color) }, [
-          el('span', { text: COLOR_DOT[card.color] }), el('span', { text: String(card.number) })
-        ]);
-      });
-      box.appendChild(el('div', { class: 'chip hnb-playerrow' + (isTurn ? ' remote' : '') }, [
-        avatar(p.name, i, null, p), el('span', { text: p.name + (isTurn ? ' 🎆' : '') }),
-        el('div', { class: 'row tight' }, hand)
+  function renderScoreboard(node) {
+    node.innerHTML = '';
+    scoreRows().sort(function (a, b) { return b.pts - a.pts; }).forEach(function (r) {
+      node.appendChild(el('div', { class: 'chip' + (G.current && r.id === G.current.playerId ? ' remote' : '') }, [
+        avatar(r.name, indexOfPlayer(r.id), null, playerById(r.id)),
+        el('span', { text: r.name + ' · ' + r.pts })
       ]));
     });
   }
 
-  function colorHex(c) {
-    return { red: '#ff3b5c', yellow: '#ffd23f', green: '#3dff9e', blue: '#22e6ff', white: '#f2f6ff' }[c] || '#999';
+  function renderTurn() {
+    if (G.phase === 'turn' && G.current) {
+      $('#turnProgress').textContent = 'Turn ' + (G.turnIndex + 1) + ' / ' + G.totalTurns;
+      $('#clockName').textContent = nameOf(G.current.playerId);
+      $('#turnScore').textContent = G.current.score;
+      $('#turnEndBox').classList.add('hidden');
+      $('#turnLiveBox').classList.remove('hidden');
+    } else if (G.phase === 'turnEnd' && G.lastTurn) {
+      $('#turnProgress').textContent = 'Turn ' + (G.turnIndex + 1) + ' / ' + G.totalTurns;
+      $('#turnLiveBox').classList.add('hidden');
+      $('#turnEndBox').classList.remove('hidden');
+      $('#turnEndName').textContent = nameOf(G.lastTurn.playerId);
+      $('#turnEndScore').textContent = G.lastTurn.score;
+      $('#btnNextTurn').disabled = false;
+    }
+    renderScoreboard($('#scoreboard'));
+  }
+
+  var clockTimer = null;
+  function runClock() {
+    clearInterval(clockTimer);
+    var clock = $('#clock');
+    function tick() {
+      if (!G.current || !G.current.lockAt) { clock.textContent = ''; return; }
+      var left = Math.max(0, G.current.lockAt - Date.now());
+      clock.textContent = Math.ceil(left / 1000);
+      clock.classList.toggle('urgent', left <= 10000);
+      if (left <= 0) { endTurn(); return; }
+    }
+    tick();
+    clockTimer = setInterval(tick, 200);
   }
 
   function renderFinal() {
-    var rating = H.ratingFor(score());
-    $('#finalTitle').textContent = rating.label + ' — ' + score() + ' / 25';
+    MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); } });
+    var sorted = scoreRows().sort(function (a, b) { return b.pts - a.pts; });
+    var top = sorted.length ? sorted[0].pts : 0;
+    var rating = MLT.Hanabi.ratingFor(top);
+    $('#finalTitle').textContent = rating.label;
     $('#finalSub').textContent = rating.blurb;
-    var box = $('#finalStacks');
-    box.innerHTML = '';
-    H.COLORS.forEach(function (c) {
-      box.appendChild(el('div', { class: 'hnb-stackcol' }, [
-        el('div', { class: 'hnb-dot', text: COLOR_DOT[c] }),
-        el('div', { class: 'hnb-stacknum', text: String(G.stacks[c] || 0) })
+
+    MLT.renderPodium($('#podium'), sorted, {
+      score: function (p) { return p.pts + (p.pts === 1 ? ' item' : ' items'); },
+      colorIdx: function (p) { return indexOfPlayer(p.id); },
+      onWinnerRevealed: function () {
+        MLT.Celebrate.hanabi();
+      }
+    });
+
+    var lb = $('#lb');
+    lb.innerHTML = '';
+    sorted.slice(3).forEach(function (p, i) {
+      lb.appendChild(el('div', { class: 'lbrow' }, [
+        el('div', { class: 'rank', text: String(i + 4) }),
+        el('div', { class: 'name' }, [avatar(p.name, indexOfPlayer(p.id)), el('span', { text: p.name })]),
+        el('div', { class: 'pts', text: p.pts + (p.pts === 1 ? ' item' : ' items') })
       ]));
     });
-    if (G.result === 'perfect') MLT.confetti(['#ff3b5c', '#ffd23f', '#3dff9e', '#22e6ff', '#f2f6ff']);
   }
 
   function renderAll() {
     if (G.phase === 'lobby') renderLobby();
-    else if (G.phase === 'playing') renderTable();
+    else if (G.phase === 'turn' || G.phase === 'turnEnd') renderTurn();
     else renderFinal();
   }
 
@@ -679,12 +613,24 @@
     $('#btnMusic').classList.toggle('off', !s.music);
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
-  $('#btnAgain').addEventListener('click', resetToLobby);
+  $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'hanabi', bus: bus, G: G }, startGame); });
+  $('#btnNextTurn').addEventListener('click', function () { if (G.phase === 'turnEnd') nextTurn(); });
+  $('#btnAgain').addEventListener('click', function () {
+    G.phase = 'lobby';
+    G.order = []; G.turnIndex = -1; G.totalTurns = 0; G.usedItems = []; G.current = null; G.lastTurn = null; G.scores = {};
+    save();
+    show('lobby'); renderLobby(); broadcast(true);
+    A.music('lobby');
+  });
   $('#btnHome').addEventListener('click', newRoom);
 
-  if (wantNew) newRoom(null, wantVis);
-  else if (saved && saved.phase === 'playing') enterRoom();
+  $('#turns').value = String(G.turnsPerPlayer);
+  $('#secs').value = String(G.secs);
+
+  if (PLAYLIST_MODE) newRoom((MLT.qs('r') || '').toUpperCase(), wantVis);
+  else if (wantNew) newRoom(null, wantVis);
+  else if (saved && (saved.phase === 'turn' || saved.phase === 'turnEnd')) enterRoom();
   else openStart();
 
   window.addEventListener('beforeunload', save);

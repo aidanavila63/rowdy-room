@@ -345,6 +345,7 @@
   /* flow                                                                */
   /* ------------------------------------------------------------------ */
   function startGame() {
+    MLT.Ambient.stop();
     var ds = parseInt($('#drawSecs').value, 10);
     if (!isNaN(ds)) G.drawSecs = ds;
     var cs = parseInt($('#capSecs').value, 10);
@@ -545,6 +546,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('doodle-chain');
     document.documentElement.style.setProperty('--accent', ACCENT);
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
@@ -746,7 +748,7 @@
         el('div', { class: 'n', text: String(c) })
       ]));
     });
-    MLT.confetti([MLT.colorFor(G.winnerIdx)]);
+    MLT.Celebrate.doodleChain();
   }
 
   function renderAll() {
@@ -855,7 +857,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'doodle-chain', bus: bus, G: G }, startGame); });
   $('#packAll').addEventListener('click', function () {
     G.packs = MLT.DC_PACKS.map(function (p) { return p.id; });
     save(); renderPacks(); renderLobby();

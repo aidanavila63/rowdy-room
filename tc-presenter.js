@@ -417,6 +417,7 @@
   /* flow                                                                */
   /* ------------------------------------------------------------------ */
   function startGame() {
+    MLT.Ambient.stop();
     var s = parseInt($('#secs').value, 10);
     if (!isNaN(s)) G.secs = s;
     var r = parseInt($('#rounds').value, 10);
@@ -616,6 +617,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('taboo-chain');
     document.documentElement.style.setProperty('--accent', ACCENT);
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
@@ -801,8 +803,7 @@
       score: function (p) { return p.pts + ' pts'; },
       colorIdx: function (p) { return indexOfPlayer(p.id); },
       onWinnerRevealed: function () {
-        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
-        if (MLT.audio) MLT.audio.sfx('crown');
+        MLT.Celebrate.tabooChain();
       }
     });
 
@@ -867,7 +868,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'taboo-chain', bus: bus, G: G }, startGame); });
   $('#packAll').addEventListener('click', function () {
     G.packs = MLT.TC_PACKS.map(function (p) { return p.id; });
     save(); renderPacks(); renderLobby();

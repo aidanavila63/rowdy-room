@@ -13,7 +13,7 @@
   var leaving = false;
 
   var myTarget = null;   /* { target, pair, startedAt } — sent only to the psychic */
-  var myPos = 50;        /* my own nudge position while I'm a guesser */
+  var myLocked = false;  /* have I locked in my read on the shared needle this round? */
   var clueSentFor = null; /* startedAt of the round whose clue I already sent, to disable double-send */
 
   var urlCode = (MLT.qs('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
@@ -45,6 +45,7 @@
     bus = MLT.createBus({ code: code, role: 'player' });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
+    MLT.Briefing.attach(bus, me, 'wavelength');
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
     MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
     MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
@@ -72,7 +73,7 @@
   function roomClosed() {
     clearInterval(helloTimer);
     if (bus) { bus.close(); bus = null; }
-    S = null; lastSeq = -1; myTarget = null; myPos = 50; clueSentFor = null;
+    S = null; lastSeq = -1; myTarget = null; myLocked = false; clueSentFor = null;
     $('#status').classList.add('hidden');
     $('#hostBar').classList.add('hidden');
     $('#hostBtns').dataset.sig = '';
@@ -116,7 +117,7 @@
     var prevStartedAt = S && S.startedAt;
     S = m.s;
     if (S.startedAt && S.startedAt !== prevStartedAt) {
-      myPos = 50;
+      myLocked = false;
       clueSentFor = null;
       if (!(myTarget && S.psychicId === me.id)) myTarget = null;
     }
@@ -222,7 +223,14 @@
     if (!amPsychic && clueOut) {
       $('#btnNudgeDown').textContent = '← ' + S.pair[0];
       $('#btnNudgeUp').textContent = S.pair[1] + ' →';
-      $('#myPos').textContent = myPos;
+      $('#myPos').textContent = S.landed;
+      $('#btnNudgeDown').disabled = myLocked;
+      $('#btnNudgeUp').disabled = myLocked;
+      $('#btnLockIn').disabled = myLocked;
+      $('#btnLockIn').textContent = myLocked ? 'Locked in ✓' : 'Lock it in';
+      $('#lockStatus').textContent = myLocked
+        ? 'Locked in — waiting on ' + Math.max(0, (S.eligibleCount || 0) - (S.lockedCount || 0)) + ' more'
+        : (S.lockedCount || 0) + ' / ' + (S.eligibleCount || 0) + ' locked in';
     }
 
     if (S.phase === 'reveal') {
@@ -242,12 +250,21 @@
   }
 
   function nudge(dir) {
-    if (!bus || !S || S.psychicId === me.id || !S.clue) return;
-    myPos = Math.max(0, Math.min(100, myPos + dir * 2));
-    $('#myPos').textContent = myPos;
-    $('#dialFill').style.left = myPos + '%'; /* optimistic local feedback before the broadcast lands */
+    if (!bus || !S || S.psychicId === me.id || !S.clue || myLocked) return;
+    var cur = typeof S.landed === 'number' ? S.landed : 50;
+    var next = Math.max(0, Math.min(100, cur + dir * 2));
+    $('#dialFill').style.left = next + '%'; /* optimistic local feedback before the shared broadcast lands */
+    $('#myPos').textContent = next;
     A.sfx('tick');
     bus.send({ t: 'nudge', from: me.id, dir: dir });
+  }
+
+  function lockIn() {
+    if (!bus || !S || S.psychicId === me.id || !S.clue || myLocked) return;
+    myLocked = true;
+    A.sfx('lockin');
+    render();
+    bus.send({ t: 'lock', from: me.id });
   }
 
   var RATING_FALLBACK = { label: '—', blurb: '' };
@@ -275,6 +292,7 @@
   $('#clueInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendClue(); });
   $('#btnNudgeDown').addEventListener('click', function () { nudge(-1); });
   $('#btnNudgeUp').addEventListener('click', function () { nudge(1); });
+  $('#btnLockIn').addEventListener('click', lockIn);
   $('#btnLeave').addEventListener('click', function () {
     leaving = true;
     clearInterval(helloTimer);

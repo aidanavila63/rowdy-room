@@ -309,6 +309,7 @@
   /* flow                                                                */
   /* ------------------------------------------------------------------ */
   function startGame() {
+    MLT.Ambient.stop();
     G.total = parseInt($('#rounds').value, 10) || G.total || 12;
     var s = parseInt($('#secs').value, 10);
     if (!isNaN(s)) G.secs = s;
@@ -519,6 +520,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('would-you-rather');
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
       tiles.innerHTML = '';
@@ -634,8 +636,7 @@
       score: function (p) { return p.pts + (p.pts === 1 ? ' agreed call' : ' agreed calls'); },
       colorIdx: function (p) { return indexOfPlayer(p.id); },
       onWinnerRevealed: function () {
-        MLT.confetti(sorted.slice(0, 3).map(function (p) { return MLT.colorFor(indexOfPlayer(p.id)); }));
-        if (MLT.audio) MLT.audio.sfx('crown');
+        MLT.Celebrate.wouldYouRather();
       }
     });
 
@@ -728,7 +729,7 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGame(); });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'would-you-rather', bus: bus, G: G }, startGame); });
   $('#chainAll').addEventListener('click', function () {
     G.chains = MLT.WYR_CHAINS.map(function (c) { return c.id; });
     save(); renderChains();

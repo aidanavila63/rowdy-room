@@ -54,6 +54,7 @@
     MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
+    MLT.Briefing.attach(bus, me, 'alibi');
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
 
     show('wait');

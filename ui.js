@@ -228,6 +228,98 @@
     f.classList.add('mlt-flash-active');
   }
 
+  /* Mirrors the [data-game="..."] --game-accent values in styles.css —
+     needed here too because the arcade-row overlay renders on the HUB
+     page (index/host/join), which never carries a data-game attribute
+     of its own, so the landing cabinet's glow is set inline per slug
+     rather than inherited from a page-level CSS variable. */
+  var GAME_ACCENT = {
+    'would-you-rather': '#ff6a2d', 'two-truths': '#ff2d95', 'hill-to-die-on': '#b6ff3b',
+    'hometown-trivia': '#ffd23f', 'confidently-wrong': '#ff5c5c', 'group-brain': '#9d6bff',
+    'doodle-chain': '#3dff9e', 'speed-sketch': '#2bffe0', 'taboo-chain': '#ff3b7a',
+    'fibbers-court': '#7b6bff', 'tier-list-live': '#ffb23f', alibi: '#4a8cff',
+    breach: '#3dffc8', 'vault-run': '#e8b23f', wavelength: '#2da8ff',
+    hanabi: '#ff6fae', saboteur: '#e84a3f', balance: '#5ad1c5'
+  };
+
+  /* The hub -> game "arcade row" transition. Clicking into a game slides
+     the camera sideways past a row of cabinet machines — most showing
+     only idle static — and decelerates to a stop on the one cabinet
+     that matches the chosen game, its screen lighting up with that
+     game's own icon. A white zap sells the "teleported in" instant
+     right as the page navigates. The instant the new page paints, a
+     matching zap-flash fades fast to reveal that game's OWN theme
+     (its own --accent from the per-game CSS, not the hub's cyan) —
+     deliberately NOT another arcade beat, since the game itself isn't
+     the arcade. A sessionStorage flag bridges the two halves across
+     the hard page load a plain location.href causes. Skips entirely
+     under reduced motion, where it just navigates immediately. */
+  function portalTo(url, slug) {
+    if (reduced) { location.href = url; return; }
+    var info = gameInfo(slug) || { slug: slug, name: '' };
+    var pool = GAMES.filter(function (g) { return g.slug !== info.slug; });
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    var decoys = pool.slice(0, Math.min(6, pool.length));
+    var landAt = Math.min(4, decoys.length);
+    var cabs = decoys.slice(0, landAt).concat([info], decoys.slice(landAt));
+
+    var overlay = el('div', { class: 'mlt-arcaderow' });
+    var track = el('div', { class: 'mlt-cabinet-track' });
+    var targetEl = null;
+    cabs.forEach(function (g) {
+      var isTarget = g.slug === info.slug;
+      var screen = isTarget
+        ? el('div', { class: 'mlt-cab-screen mlt-cab-screen-live' }, [el('img', { src: '/assets/icons/' + g.slug + '.webp', alt: '' })])
+        : el('div', { class: 'mlt-cab-screen' }, [el('div', { class: 'mlt-cab-static' })]);
+      var cab = el('div', { class: 'mlt-cabinet' + (isTarget ? ' mlt-cabinet-target' : '') }, [screen, el('div', { class: 'mlt-cab-base' })]);
+      if (isTarget) {
+        targetEl = cab;
+        cab.style.setProperty('--cab-glow', GAME_ACCENT[g.slug] || '#22e6ff');
+      }
+      track.appendChild(cab);
+    });
+    overlay.appendChild(track);
+    document.body.appendChild(overlay);
+
+    requestAnimationFrame(function () {
+      var cabRect = targetEl.getBoundingClientRect();
+      var overlayRect = overlay.getBoundingClientRect();
+      var shift = (overlayRect.left + overlayRect.width / 2) - (cabRect.left + cabRect.width / 2);
+      var finalX = shift;
+      var startX = shift + (cabRect.width + 28) * 3.4;
+      track.style.transform = 'translateX(' + startX + 'px)';
+      void track.offsetWidth;
+      track.style.transition = 'transform 0.95s cubic-bezier(.11,.82,.17,1)';
+      track.style.transform = 'translateX(' + finalX + 'px)';
+      setTimeout(function () {
+        var zap = el('div', { class: 'mlt-zap' });
+        zap.style.background = 'radial-gradient(circle at 50% 50%, #ffffff 0%, transparent 70%)';
+        document.body.appendChild(zap);
+        void zap.offsetWidth;
+        zap.classList.add('mlt-zap-active');
+        try { sessionStorage.setItem('mltPortal', '1'); } catch (e) {}
+        setTimeout(function () { location.href = url; }, 210);
+      }, 950);
+    });
+  }
+  (function portalEntry() {
+    var flagged = false;
+    try { flagged = sessionStorage.getItem('mltPortal') === '1'; } catch (e) {}
+    if (!flagged) return;
+    try { sessionStorage.removeItem('mltPortal'); } catch (e) {}
+    if (reduced) return;
+    function mount() {
+      var node = el('div', { class: 'mlt-zap mlt-zap-entry' });
+      document.body.appendChild(node);
+      setTimeout(function () { node.remove(); }, 500);
+    }
+    if (document.body) mount();
+    else document.addEventListener('DOMContentLoaded', mount);
+  })();
+
   /* Confetti cannon — no library, respects reduced motion. Three sources
      at once (a gentle rain from the top, plus two cannons firing inward
      from the bottom corners) with mixed particle shapes read as a real
@@ -535,11 +627,11 @@
   /* real player's message would. Activated from the presenter's start      */
   /* screen by typing a special code (not a real room code) instead of      */
   /* hitting "Create new room" normally — see parseTesterCode. */
-  var TESTER_CODE = 'ROWDYTEST';
+  var TESTER_CODE = 'T3ST';
   var BOT_NAMES = ['Birdie', 'Max', 'Nova', 'Quinn', 'Sage', 'Remy', 'Finn', 'Juno'];
 
   /* Returns a bot count (1-8, default 3) if `raw` is the tester code
-     (optionally followed by a digit, e.g. "ROWDYTEST5"), else null. */
+     (optionally followed by a digit, e.g. "T3ST5"), else null. */
   function parseTesterCode(raw) {
     var code = (raw || '').trim().toUpperCase();
     var m = code.match(new RegExp('^' + TESTER_CODE + '([1-8])?$'));
@@ -640,28 +732,52 @@
   /* ------------------------------------------------------------------ */
   /* shuffle playlist — chain a few games together under one room code   */
   /* ------------------------------------------------------------------ */
+  /* min/max are the real lobby gates each game's own presenter enforces
+     (kept here too so the hub and the persistent lobby can show/recommend
+     against headcount without needing to load every game's JS). Standard
+     ceiling across the board is 10. Hanabi is the one exception for now —
+     its hand-size economy breaks down past 6 players — flagged for its
+     planned rework instead of raised blindly. */
   var GAMES = [
-    { slug: 'most-likely-to', name: 'Most Likely To', emoji: '🎉', mode: 'versus' },
-    { slug: 'would-you-rather', name: 'Would You Rather', emoji: '🌶️', mode: 'versus' },
-    { slug: 'two-truths', name: 'Two Truths and a Room', emoji: '🤥', mode: 'versus' },
-    { slug: 'hill-to-die-on', name: 'Hill to Die On', emoji: '⛰️', mode: 'versus' },
-    { slug: 'hometown-trivia', name: 'Hometown Trivia', emoji: '🏠', mode: 'versus' },
-    { slug: 'confidently-wrong', name: 'Confidently Wrong', emoji: '🎯', mode: 'versus' },
-    { slug: 'group-brain', name: 'Group Brain', emoji: '🧠', mode: 'versus' },
-    { slug: 'doodle-chain', name: 'Doodle Chain', emoji: '🎨', mode: 'versus' },
-    { slug: 'speed-sketch', name: 'Speed Sketch', emoji: '✏️', mode: 'versus' },
-    { slug: 'taboo-chain', name: 'Taboo Chain', emoji: '🤐', mode: 'versus' },
-    { slug: 'fibbers-court', name: "Fibbers' Court", emoji: '⚖️', mode: 'versus' },
-    { slug: 'tier-list-live', name: 'Tier List Live', emoji: '🏆', mode: 'versus' },
-    { slug: 'alibi', name: 'Alibi', emoji: '🕵️', mode: 'versus' },
-    { slug: 'breach', name: 'Breach', emoji: '🔓', mode: 'coop' },
-    { slug: 'wavelength', name: 'Wavelength Sync', emoji: '📡', mode: 'coop' },
-    { slug: 'hanabi', name: 'Hanabi Night', emoji: '🎆', mode: 'coop' }
+    { slug: 'most-likely-to', name: 'Most Likely To', emoji: '🎉', mode: 'versus', min: 2, max: 10 },
+    { slug: 'would-you-rather', name: 'Would You Rather', emoji: '🌶️', mode: 'versus', min: 2, max: 10 },
+    { slug: 'two-truths', name: 'Two Truths and a Room', emoji: '🤥', mode: 'versus', min: 3, max: 10 },
+    { slug: 'hill-to-die-on', name: 'Hill to Die On', emoji: '⛰️', mode: 'versus', min: 3, max: 10 },
+    { slug: 'hometown-trivia', name: 'Hometown Trivia', emoji: '🏠', mode: 'versus', min: 3, max: 10 },
+    { slug: 'confidently-wrong', name: 'Confidently Wrong', emoji: '🎯', mode: 'versus', min: 2, max: 10 },
+    { slug: 'group-brain', name: 'Group Brain', emoji: '🧠', mode: 'versus', min: 2, max: 10 },
+    { slug: 'doodle-chain', name: 'Doodle Chain', emoji: '🎨', mode: 'versus', min: 3, max: 10 },
+    { slug: 'speed-sketch', name: 'Speed Sketch', emoji: '✏️', mode: 'versus', min: 3, max: 10 },
+    { slug: 'taboo-chain', name: 'Taboo Chain', emoji: '🤐', mode: 'versus', min: 3, max: 10 },
+    { slug: 'fibbers-court', name: "Fibbers' Court", emoji: '⚖️', mode: 'versus', min: 3, max: 10 },
+    { slug: 'tier-list-live', name: 'Tier List Live', emoji: '🏆', mode: 'versus', min: 3, max: 10 },
+    { slug: 'alibi', name: 'Alibi', emoji: '🕵️', mode: 'versus', min: 3, max: 10 },
+    { slug: 'breach', name: 'Breach', emoji: '🔓', mode: 'coop', min: 2, max: 10 },
+    { slug: 'vault-run', name: 'Vault Run', emoji: '💰', mode: 'coop', min: 2, max: 10 },
+    { slug: 'wavelength', name: 'Wavelength Sync', emoji: '📡', mode: 'coop', min: 2, max: 10 },
+    { slug: 'hanabi', name: 'Hanabi Night', emoji: '🎆', mode: 'versus', min: 2, max: 10 },
+    { slug: 'saboteur', name: 'Secret Saboteur', emoji: '🗡️', mode: 'coop', min: 3, max: 10 },
+    { slug: 'balance', name: 'Tower of Balance', emoji: '🤹', mode: 'versus', min: 4, max: 10 }
   ];
 
   function gameInfo(slug) {
     for (var i = 0; i < GAMES.length; i++) if (GAMES[i].slug === slug) return GAMES[i];
     return null;
+  }
+
+  /* Headcount fit, used by both the hub (no live room yet, just "how many
+     are we") and the persistent lobby (a real player count already in
+     hand). 'good' = within range, 'low'/'high' = outside it (still
+     joinable, just flagged), null n = no opinion (show neutral). */
+  function fitFor(game, n) {
+    if (!game || !n) return null;
+    if (n < game.min) return 'low';
+    if (n > game.max) return 'high';
+    return 'good';
+  }
+  function recommendForCount(n) {
+    if (!n) return GAMES.slice();
+    return GAMES.filter(function (g) { return fitFor(g, n) === 'good'; });
   }
 
   /* ------------------------------------------------------------------ */
@@ -881,6 +997,30 @@
     }
 
     var wrap = el('div', { class: 'card lobby-bar', id: 'mltLobbyBar' });
+
+    var briefRow = el('div', { class: 'row tight between', style: 'margin-bottom:10px' });
+    var briefLbl = el('span', { class: 'tiny', text: 'Role briefings for the next game: ' });
+    var briefBtns = el('div', { class: 'row tight' });
+    var briefButtons = [];
+    function paintBriefButtons() {
+      var cur = briefMode();
+      briefButtons.forEach(function (pair2) {
+        var on = cur === pair2[0];
+        pair2[1].style.borderColor = on ? 'var(--cyan)' : '';
+        pair2[1].style.color = on ? 'var(--cyan)' : '';
+      });
+    }
+    [['auto', 'Auto'], ['always', 'Always'], ['off', 'Off']].forEach(function (pair) {
+      var b = el('button', { class: 'ghost mini', text: pair[1] });
+      b.addEventListener('click', function () { setBriefMode(pair[0]); paintBriefButtons(); });
+      briefButtons.push([pair[0], b]);
+      briefBtns.appendChild(b);
+    });
+    paintBriefButtons();
+    briefRow.appendChild(briefLbl);
+    briefRow.appendChild(briefBtns);
+    wrap.appendChild(briefRow);
+    wrap.appendChild(el('p', { class: 'tiny', style: 'margin:-6px 0 12px', text: 'Auto shows the rules card until each phone\u2019s seen a game a few times, then skips it for them automatically.' }));
 
     if (rows.length) {
       var standings = el('div', { class: 'lobby-standings' }, [
@@ -1189,13 +1329,287 @@
     return true;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* universal role-briefing + ready-up                                   */
+  /* ------------------------------------------------------------------ */
+  /* A short rules card with a Ready button, shown on every phone right
+     before a game actually starts, plus a matching "getting the room
+     ready" overlay on the host's TV. Self-mounted on both sides via one
+     extra bus listener apiece (bus.on supports multiple listeners) — no
+     per-game HTML, and no change to any game's own phase machine: the
+     game's real start function only ever fires once every active human
+     player has signaled ready, or the host forces it through.
+
+     Per-player history lives in that player's own localStorage (not the
+     room), so it auto-skips for THAT device once it's seen a given game
+     3+ times — a veteran on a mixed newbie/veteran phone roster still
+     gets the gate (their phone just auto-readies instantly instead of
+     showing the card). A separate host-wide Auto/Always/Off preference
+     (also localStorage, surfaced from the persistent lobby bar) overrides
+     the per-device count either direction. */
+  var BRIEF_MODE_KEY = 'mlt.briefmode';
+  var BRIEF_COUNT_PREFIX = 'mlt.briefcount.';
+  var BRIEF_SKIP_AFTER = 3;
+  var BRIEF_GRACE_MS = 7000; /* before "Start anyway" appears on the TV */
+  var BRIEF_REANNOUNCE_MS = 2500;
+
+  var BRIEF_COPY = {
+    'most-likely-to': { rules: [
+      'A prompt drops on the big screen — who\u2019s most likely to do it?',
+      'Everyone votes at once, right from their phone.',
+      'The board reveals who got picked, and by how much.'
+    ] },
+    'would-you-rather': { rules: [
+      'Two options each round — vote for the one you\u2019d actually pick.',
+      'Whichever side the room favors LESS becomes the new baseline.',
+      'The dares ratchet up round by round from there.'
+    ] },
+    'two-truths': { rules: [
+      'Before playing, everyone writes 2 true facts and 1 lie about themselves.',
+      'Each round surfaces one player\u2019s three statements.',
+      'The room votes on which one is the lie.'
+    ] },
+    'hill-to-die-on': { rules: [
+      'A hot take drops — slide yourself from disagree to agree.',
+      'The two people furthest apart get 30 seconds to argue it out loud.',
+      'Then the room votes again to see who actually swayed anybody.'
+    ] },
+    'hometown-trivia': { rules: [
+      'Everyone quietly writes a few true facts about themselves up front.',
+      'Each round, one fact gets read with no name attached.',
+      'Guess who it belongs to — the author scores every time they stump someone.'
+    ] },
+    'confidently-wrong': { rules: [
+      'Standard multiple-choice trivia — pick an answer.',
+      'Before locking in, also wager \u00d71, \u00d72, or \u00d73 on how sure you are.',
+      'Nail it and the wager pays off; miss it and it costs you the same.'
+    ] },
+    'group-brain': { rules: [
+      'A numeric question drops — how many, how tall, how far.',
+      'Everyone types their own best guess.',
+      'Points scale with how close you land; the room\u2019s average gets revealed too.'
+    ] },
+    'doodle-chain': { rules: [
+      'One phone draws a prompt. The next phone sees only that drawing and captions it.',
+      'The next phone sees only the caption and draws THAT — on around the room.',
+      'No scoring — once every chain unravels, the room just votes for its favorite.'
+    ] },
+    'speed-sketch': { rules: [
+      'One player gets a secret word and draws it live against the clock.',
+      'Every stroke streams to everyone else\u2019s phone as it happens.',
+      'Free-type your guess — the faster you\u2019re right, the more it\u2019s worth.'
+    ] },
+    'taboo-chain': { rules: [
+      'One phone gets a secret phrase plus 3 words it can\u2019t use.',
+      'They race the clock typing clues while everyone else free-types guesses.',
+      'Slip and use a banned word and that clue gets blocked \u2014 no do-overs.'
+    ] },
+    'fibbers-court': { rules: [
+      'A real fact shows up missing its ending.',
+      'Everyone privately writes a fake answer to fill the blank.',
+      'The room votes anonymously for whichever one they believe is real.'
+    ] },
+    'tier-list-live': { rules: [
+      'Privately sort the same items into S/A/B/C tiers on your own phone.',
+      'Then the room builds ONE shared tier list together in real time \u2014 grab an item before someone else does.',
+      'Whatever\u2019s fought over most gets one live argue-and-vote.'
+    ] },
+    'alibi': { rules: [
+      'One phone gets secretly accused of a silly crime.',
+      'Everyone else writes one interrogation question for them.',
+      'Watch them answer live, then the room votes on who did it.'
+    ] },
+    'breach': { rules: [
+      'Every puzzle splits the room in two: one phone gets the rulebook, another gets the panel.',
+      'Only talking it through out loud solves it \u2014 roles rotate every puzzle.',
+      'One shared clock, three shared strikes. The room escapes together or not at all.'
+    ] },
+    'vault-run': { rules: [
+      'Same wire/dial/keypad puzzles as Breach \u2014 but this time it\u2019s push-your-luck.',
+      'Clear a round, then choose: go All In for a bigger, harder round, or Walk and bank the score.',
+      'A bust (3 strikes or the clock hitting zero) loses everything you haven\u2019t banked yet.'
+    ] },
+    'wavelength': { rules: [
+      'One phone gets a secret spot on a hidden spectrum, and gives one clue.',
+      'Everyone else nudges ONE shared dial toward it \u2014 there\u2019s no averaging, it\u2019s the same needle for everyone.',
+      'Lock in once you\u2019re happy, or the 60-second clock resolves it for you.'
+    ] },
+    'hanabi': { rules: [
+      'One player is on the clock each turn.',
+      'Their secret item shows on every OTHER phone \u2014 never the TV, never their own screen.',
+      'Describe it out loud (no saying the word) until they guess it, then it instantly flips to a new one.'
+    ] },
+    'saboteur': { rules: [
+      'Everyone answers the same trivia together, building toward a team quota.',
+      'Except one random phone secretly already knows the real answer \u2014 and might be quietly sinking the room.',
+      'Vote them out before the clock runs out, or they walk away with it.'
+    ] },
+    'balance': { rules: [
+      'Two teams, two separate balls on the TV.',
+      'Everyone on a team tilts their phone together \u2014 the team\u2019s average tilt moves their ball.',
+      'Bank checkpoints by holding the ball steady in the target zone before the other team does.'
+    ] }
+  };
+
+  function briefCopy(slug) {
+    return (BRIEF_COPY[slug] && BRIEF_COPY[slug].rules) ? BRIEF_COPY[slug] :
+      { rules: ['Follow along with the big screen \u2014 the room will walk you through it.'] };
+  }
+  function briefMode() {
+    var m = store(BRIEF_MODE_KEY);
+    return (m === 'always' || m === 'off') ? m : 'auto';
+  }
+  function setBriefMode(m) {
+    m = (m === 'always' || m === 'off') ? m : 'auto';
+    store(BRIEF_MODE_KEY, m);
+    return m;
+  }
+  function briefPlayCount(slug) {
+    var n = store(BRIEF_COUNT_PREFIX + slug);
+    return (typeof n === 'number' && n >= 0) ? n : 0;
+  }
+  function bumpBriefPlayCount(slug) {
+    var n = briefPlayCount(slug) + 1;
+    store(BRIEF_COUNT_PREFIX + slug, n);
+    return n;
+  }
+
+  /* Host side. opts: { slug, bus, G } — G only needs .players and
+     .lastSeenAt (every game's boilerplate already keeps both). Calls
+     startFn() exactly once, either once every active human has readied
+     up or the host taps "Start anyway". A fresh nonce each call means a
+     repeated Start click (or a reopened gate) never gets confused with
+     a stale one still winding down. */
+  function briefHostGate(opts, startFn) {
+    var slug = opts.slug, bus = opts.bus, G = opts.G;
+    var mode = briefMode();
+    if (mode === 'off' || !bus || !G) { startFn(); return; }
+
+    var nonce = 'b' + Date.now() + Math.random().toString(36).slice(2, 7);
+    var done = false;
+    var readied = {};
+    var overlay = null, announceTimer = null, drawTimer = null, graceTimer = null;
+    var showForce = false;
+
+    function activeHumans() {
+      return activePlayers(G, G.players, 40000).filter(function (p) { return !p.isBot; });
+    }
+    function allReady() {
+      return activeHumans().every(function (p) { return readied[p.id]; });
+    }
+    function finish() {
+      if (done) return;
+      done = true;
+      clearInterval(announceTimer); clearInterval(drawTimer); clearTimeout(graceTimer);
+      bus_off();
+      if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      startFn();
+    }
+    function onMsg(m) {
+      if (!m || m.t !== 'ready' || m.nonce !== nonce || !m.from) return;
+      readied[m.from] = true;
+      draw();
+      if (allReady()) finish();
+    }
+    /* bus.on() only ever appends — there's no off(), so a finished gate's
+       listener would otherwise go on hearing every later 'ready' from a
+       room that moved on to its NEXT game. Guard in-place instead. */
+    function bus_off() { onMsg = function () {}; }
+
+    function draw() {
+      if (done) return;
+      if (!overlay) {
+        overlay = el('div', { class: 'mlt-ready-overlay', id: 'mltReadyOverlay' });
+        document.body.appendChild(overlay);
+      }
+      var humans = activeHumans();
+      var n = humans.filter(function (p) { return readied[p.id]; }).length;
+      var card = el('div', { class: 'mlt-ready-card' }, [
+        el('div', { class: 'kicker', text: 'Getting everyone ready' }),
+        el('h2', { text: 'Rules are on their phones \ud83d\udcf1' }),
+        el('div', { class: 'mlt-ready-count', text: n + ' / ' + humans.length + ' ready' })
+      ]);
+      var grid = el('div', { class: 'mlt-ready-grid' });
+      humans.forEach(function (p, i) {
+        var isReady = !!readied[p.id];
+        grid.appendChild(el('div', { class: 'mlt-ready-chip ' + (isReady ? 'ready' : 'waiting') }, [
+          el('span', { class: 'mark', text: isReady ? '\u2713' : '\u22ef' }),
+          avatar(p.name, i, null, p),
+          el('span', { text: p.name })
+        ]));
+      });
+      card.appendChild(grid);
+      if (showForce) {
+        card.appendChild(el('p', { class: 'mlt-ready-forcehint', text: 'Someone not responding? You can start without them.' }));
+        card.appendChild(el('button', { class: 'ghost', text: 'Start anyway \u2192', onclick: finish }));
+      } else {
+        card.appendChild(el('p', { class: 'tiny', text: 'Starting automatically once everyone\u2019s ready.' }));
+      }
+      overlay.innerHTML = '';
+      overlay.appendChild(card);
+    }
+
+    bus.on(function (m) { onMsg(m); });
+    function announce() { try { bus.send({ t: 'brief', slug: slug, mode: mode, nonce: nonce }); } catch (e) {} }
+    announce();
+    announceTimer = setInterval(announce, BRIEF_REANNOUNCE_MS);
+    drawTimer = setInterval(draw, 900);
+    graceTimer = setTimeout(function () { showForce = true; draw(); }, BRIEF_GRACE_MS);
+    draw();
+    if (allReady()) finish(); /* e.g. a one-human + all-bots room */
+  }
+
+  /* Player side — call once, right after bus.on(onMessage). Listens for
+     the host's 'brief' announce and responds exactly once per nonce:
+     shows the rules card (sending 'ready' when tapped), or — if this
+     device has already seen this exact game BRIEF_SKIP_AFTER+ times and
+     the host hasn't forced it on — sends 'ready' immediately with no
+     card at all. Also watches for the real game actually starting (any
+     'state' message whose phase has left 'lobby') so a card left open
+     because the host force-started without this player never lingers. */
+  function briefAttach(bus, me, slug) {
+    if (!bus || !me) return;
+    var lastNonce = null;
+    var modal = null;
+    function closeModal() { if (modal && modal.parentNode) modal.parentNode.removeChild(modal); modal = null; }
+    function sendReady(nonce) { try { bus.send({ t: 'ready', from: me.id, nonce: nonce }); } catch (e) {} }
+    bus.on(function (m) {
+      if (!m) return;
+      if (m.t === 'brief' && m.slug === slug && m.nonce && m.nonce !== lastNonce) {
+        lastNonce = m.nonce;
+        var n = bumpBriefPlayCount(slug);
+        var shouldShow = m.mode === 'always' || (m.mode !== 'off' && n <= BRIEF_SKIP_AFTER);
+        if (!shouldShow) { sendReady(m.nonce); return; }
+        closeModal();
+        var copy = briefCopy(slug);
+        var info = gameInfo(slug);
+        var list = el('ul', { class: 'mlt-brief-rules' });
+        copy.rules.forEach(function (line) { list.appendChild(el('li', { text: line })); });
+        var nonce = m.nonce;
+        var btn = el('button', { class: 'big', text: '\u2713 I\u2019m ready' });
+        btn.addEventListener('click', function () { btn.disabled = true; sendReady(nonce); closeModal(); });
+        modal = el('div', { class: 'mlt-brief-overlay', id: 'mltBriefModal' }, [
+          el('div', { class: 'mlt-brief-card' }, [
+            el('div', { class: 'mlt-brief-emoji', text: (info && info.emoji) || '\ud83c\udfae' }),
+            el('h2', { text: (info && info.name) || slug }),
+            list,
+            btn
+          ])
+        ]);
+        document.body.appendChild(modal);
+      } else if (m.t === 'state' && m.s && m.s.phase && m.s.phase !== 'lobby' && modal) {
+        closeModal();
+      }
+    });
+  }
+
   global.MLT = global.MLT || {};
   Object.assign(global.MLT, {
     $: $, $$: $$, el: el, colorFor: colorFor, initials: initials,
     avatar: avatar, show: show, toast: toast, wireStatus: wireStatus,
     uid: uid, store: store, confetti: confetti, countUp: countUp, reduced: reduced,
-    screenShake: screenShake, flashBurst: flashBurst,
-    GAMES: GAMES, gameInfo: gameInfo, shuffleGames: shuffleGames,
+    screenShake: screenShake, flashBurst: flashBurst, portalTo: portalTo,
+    GAMES: GAMES, gameInfo: gameInfo, shuffleGames: shuffleGames, fitFor: fitFor, recommendForCount: recommendForCount,
     dirLookupTopic: dirLookupTopic, dirPubTopic: dirPubTopic,
     announceRoom: announceRoom, clearRoomAnnounce: clearRoomAnnounce, DIR_STALE_MS: DIR_STALE_MS,
     renderPlaylistCTA: renderPlaylistCTA, handleAdvance: handleAdvance,
@@ -1208,7 +1622,12 @@
     startHeartbeat: startHeartbeat, watchHostLiveness: watchHostLiveness,
     TESTER_CODE: TESTER_CODE, parseTesterCode: parseTesterCode, makeBotPlayer: makeBotPlayer,
     enterTesterMode: enterTesterMode, startBotLoop: startBotLoop, markTesterBadge: markTesterBadge,
-    clearTesterBadge: clearTesterBadge, exitTesterMode: exitTesterMode
+    clearTesterBadge: clearTesterBadge, exitTesterMode: exitTesterMode,
+    Briefing: {
+      copy: briefCopy, mode: briefMode, setMode: setBriefMode,
+      playCount: briefPlayCount, hostGate: briefHostGate, attach: briefAttach,
+      SKIP_AFTER: BRIEF_SKIP_AFTER
+    }
   });
 
   /* Self-mounting: ui.js loads at the end of <body> on every page (host,

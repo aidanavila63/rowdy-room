@@ -276,6 +276,108 @@
     lockin: function () {
       kick({ gain: 0.22, dur: 0.1, from: 180, to: 70 });
       tone({ from: 1400, to: 900, dur: 0.05, gain: 0.12, type: 'square' });
+    },
+
+    /* ---- one-per-game finales, each its own distinct timbre ---- */
+
+    /* Would You Rather — a warm crackling whoosh rising up, like a flame
+       catching, instead of the usual cool synth fanfare. */
+    flameWhoosh: function () {
+      noise({ freq: 700, sweepTo: 3200, filter: 'bandpass', dur: 0.5, gain: 0.2 });
+      if (ctx) tone({ at: ctx.currentTime + 0.05, from: 180, to: 520, dur: 0.55, gain: 0.18, type: 'sawtooth', cutoff: 2200 });
+    },
+
+    /* Two Truths and a Room — a flat, papery "thump" of a rubber stamp
+       hitting a desk, not a bass kick. */
+    stampThud: function () {
+      noise({ freq: 1200, filter: 'lowpass', dur: 0.09, gain: 0.3 });
+      kick({ gain: 0.18, dur: 0.07, from: 110, to: 60 });
+    },
+
+    /* Hometown Trivia — a soft ascending chime run, like a string of porch
+       lights clicking on down the block one by one. */
+    stringChime: function () {
+      arp([76, 79, 83, 88, 91], 0.09, { dur: 0.3, gain: 0.16, type: 'triangle' });
+    },
+
+    /* Group Brain — a smooth rising sweep with a glimmer on top, reading
+       as a thought connecting rather than a hit landing. */
+    synapsePulse: function () {
+      if (!ctx) return;
+      var t0 = ctx.currentTime;
+      tone({ at: t0, from: 300, to: 1400, dur: 0.5, gain: 0.14, type: 'sine' });
+      sparkle({ at: t0 + 0.15, n: 6, spacing: 0.05, gain: 0.1 });
+    },
+
+    /* Doodle Chain — a wet, muffled splat rather than anything musical. */
+    paintSplash: function () {
+      noise({ freq: 500, filter: 'lowpass', dur: 0.22, gain: 0.26 });
+      noise({ freq: 2400, filter: 'bandpass', dur: 0.05, gain: 0.1 });
+    },
+
+    /* Taboo Chain — a brighter, shorter, more "electric" zap than the
+       general-purpose 'buzz' miss-sting (this one's a WIN, not a miss). */
+    zapBuzz: function () {
+      tone({ from: 2400, to: 300, dur: 0.14, gain: 0.22, type: 'square' });
+      tone({ from: 2500, to: 320, dur: 0.14, gain: 0.14, type: 'sawtooth' });
+      noise({ freq: 4000, filter: 'highpass', dur: 0.05, gain: 0.1 });
+    },
+
+    /* Fibbers' Court — a single hard wooden crack, low and dry. */
+    gavelThud: function () {
+      kick({ gain: 0.4, dur: 0.1, from: 160, to: 50, click: 0.22 });
+      noise({ freq: 1800, filter: 'bandpass', dur: 0.04, gain: 0.12 });
+    },
+
+    /* Tier List Live — a bright climbing fanfare of its own, distinct from
+       'crown' (which stays reserved for the room-wide podium moment). */
+    trophyFanfare: function () {
+      arp([67, 72, 76, 79, 84, 91], 0.07, { dur: 0.22, gain: 0.22, type: 'triangle' });
+      if (ctx) chord([72, 79, 84], 0.4, { at: ctx.currentTime + 0.42, gain: 0.16 });
+    },
+
+    /* Alibi — an actual wailing two-tone siren sweep. */
+    siren: function () {
+      if (!ctx) return;
+      var t0 = ctx.currentTime;
+      for (var i = 0; i < 3; i++) {
+        tone({ at: t0 + i * 0.3, from: 520, to: 780, dur: 0.3, gain: 0.16, type: 'sawtooth', cutoff: 2400 });
+      }
+    },
+
+    /* Breach — a clean ascending digital unlock sequence ending on a held
+       confirmation tone. */
+    terminalUnlock: function () {
+      arp([64, 67, 72, 76], 0.07, { dur: 0.1, gain: 0.2, type: 'square' });
+      if (ctx) tone({ at: ctx.currentTime + 0.34, from: 1046, to: 1046, dur: 0.3, gain: 0.18, type: 'square' });
+    },
+
+    /* Vault Run — a cascade of bright metallic coin-clinks. */
+    coinCascade: function () {
+      arp([84, 91, 88, 96, 91, 100], 0.055, { dur: 0.22, gain: 0.17, type: 'triangle' });
+      kick({ gain: 0.25, dur: 0.12, from: 130, to: 45 });
+    },
+
+    /* Wavelength Sync — a single clean sine ping that blooms and decays,
+       like a radar return. */
+    radarPing: function () {
+      if (!ctx) return;
+      tone({ from: 880, to: 880, dur: 0.9, gain: 0.16, type: 'sine' });
+      tone({ at: ctx.currentTime + 0.02, from: 1320, to: 1320, dur: 0.6, gain: 0.08, type: 'sine' });
+    },
+
+    /* Hanabi Night — a bright airy crackle-pop, fired once per firework
+       burst (so it has to be lighter than the other once-per-game stings). */
+    fireworkPop: function () {
+      noise({ freq: 2200, sweepTo: 6000, filter: 'bandpass', dur: 0.22, gain: 0.14 });
+      sparkle({ n: 4, spacing: 0.03, gain: 0.09 });
+    },
+
+    /* Tower of Balance — a heavy wooden-block thud with a short rattle,
+       for the winning tower settling in. */
+    towerThud: function () {
+      kick({ gain: 0.3, dur: 0.14, from: 140, to: 55 });
+      noise({ freq: 900, filter: 'lowpass', dur: 0.18, gain: 0.12 });
     }
   };
 

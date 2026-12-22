@@ -49,6 +49,7 @@
     bus = MLT.createBus({ code: code, role: 'player' });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
+    MLT.Briefing.attach(bus, me, 'most-likely-to');
     bus.onStatus(function (s) { if (s === 'online') sayHello(); });
     MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
     MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });

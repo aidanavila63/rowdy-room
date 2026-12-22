@@ -4,7 +4,7 @@
   var SAVE = 'ttr.me.v1' + (slot ? '.' + slot : '');
   var ACCENT = '#ff2d95';
 
-  var me = MLT.store(SAVE) || { id: MLT.uid(), name: '', code: '', truth: '', lie: '' };
+  var me = MLT.store(SAVE) || { id: MLT.uid(), name: '', code: '', truthA: '', truthB: '', lie: '' };
   var bus = null;
   var S = null;
   var lastSeq = -1;
@@ -31,7 +31,8 @@
       if (f && document.activeElement !== f) f.focus();
     }, 50);
   }
-  $('#myTruth').value = me.truth || '';
+  $('#myTruthA').value = me.truthA || '';
+  $('#myTruthB').value = me.truthB || '';
   $('#myLie').value = me.lie || '';
 
   document.documentElement.style.setProperty('--accent', ACCENT);
@@ -52,6 +53,7 @@
     bus = MLT.createBus({ code: code, role: 'player' });
     MLT.wireStatus(bus, $('#status'));
     bus.on(onMessage);
+    MLT.Briefing.attach(bus, me, 'two-truths');
     bus.onStatus(function (s) { if (s === 'online') { sayHello(); maybeSendSubs(); } });
     MLT.startHeartbeat(bus, function () { return me.id; }, 15000);
     MLT.watchHostLiveness(bus, { getPhase: function () { return S && S.phase; } });
@@ -77,20 +79,21 @@
   }
 
   function maybeSendSubs() {
-    if (me.truth && me.lie && bus) {
-      bus.send({ t: 'facts', from: me.id, truth: me.truth, lie: me.lie });
+    if (me.truthA && me.truthB && me.lie && bus) {
+      bus.send({ t: 'facts', from: me.id, truthA: me.truthA, truthB: me.truthB, lie: me.lie });
       sentSubs = true;
     }
   }
 
   function saveSubs() {
-    var t = ($('#myTruth').value || '').trim().slice(0, 100);
+    var ta = ($('#myTruthA').value || '').trim().slice(0, 100);
+    var tb = ($('#myTruthB').value || '').trim().slice(0, 100);
     var l = ($('#myLie').value || '').trim().slice(0, 100);
-    if (t.length < 3 || l.length < 3) {
+    if (ta.length < 3 || tb.length < 3 || l.length < 3) {
       MLT.toast('Write at least a few words for each one');
       return;
     }
-    me.truth = t; me.lie = l;
+    me.truthA = ta; me.truthB = tb; me.lie = l;
     MLT.store(SAVE, me);
     sentSubs = false;
     maybeSendSubs();
@@ -209,13 +212,13 @@
         ready ? el('span', { class: 'tag', style: 'color:#3dff9e', text: '✓' }) : null
       ].filter(Boolean)));
     });
-    var mine = me.truth && me.lie;
+    var mine = me.truthA && me.truthB && me.lie;
     $('#subForm').classList.toggle('hidden', false);
     $('#subStatus').textContent = mine
       ? "Saved — you can still edit and re-save before the host starts."
-      : "Write one true thing and one believable lie about yourself.";
+      : "Write two true things and one believable lie about yourself.";
     $('#waitMsg').textContent = !mine
-      ? 'Fill in your two statements below to join the round.'
+      ? 'Fill in your three statements below to join the round.'
       : (S && S.players.length < 3)
         ? 'Waiting for more players…'
         : 'Waiting for the host to start…';
@@ -232,10 +235,13 @@
 
     $('#optAText').textContent = S.a;
     $('#optBText').textContent = S.b;
+    $('#optCText').textContent = S.c;
     $('#optA').setAttribute('aria-pressed', myVote === 'a' ? 'true' : 'false');
     $('#optB').setAttribute('aria-pressed', myVote === 'b' ? 'true' : 'false');
+    $('#optC').setAttribute('aria-pressed', myVote === 'c' ? 'true' : 'false');
     $('#optA').classList.toggle('dimmed', !!myVote && myVote !== 'a');
     $('#optB').classList.toggle('dimmed', !!myVote && myVote !== 'b');
+    $('#optC').classList.toggle('dimmed', !!myVote && myVote !== 'c');
 
     var voted = (S.voted || []).length;
     var eligible = S.players.length - 1;
@@ -284,16 +290,18 @@
     $('#rBanner').textContent = playerName(S.authorId) + (S.authorId === me.id ? ' (you)' : '') + "'s statements";
 
     var votes = S.votes || {};
-    var votesA = S.votesA || 0, votesB = S.votesB || 0;
-    var cast = votesA + votesB;
+    var votesA = S.votesA || 0, votesB = S.votesB || 0, votesC = S.votesC || 0;
+    var cast = votesA + votesB + votesC;
     var lieSlot = S.lie;
     var votersFor = function (side) {
       return Object.keys(votes).filter(function (v) { return votes[v] === side; }).map(playerName);
     };
     renderOptionBar($('#rOptA'), S.a, votesA, cast, votersFor('a'), lieSlot === 'a');
     renderOptionBar($('#rOptB'), S.b, votesB, cast, votersFor('b'), lieSlot === 'b');
+    renderOptionBar($('#rOptC'), S.c, votesC, cast, votersFor('c'), lieSlot === 'c');
 
-    var correctCount = lieSlot === 'a' ? votesA : votesB;
+    var tallyMap = { a: votesA, b: votesB, c: votesC };
+    var correctCount = tallyMap[lieSlot] || 0;
     var wrongCount = cast - correctCount;
     $('#rEscalates').textContent = cast === 0
       ? 'Nobody voted this round.'
@@ -368,6 +376,7 @@
   $('#btnSaveSubs').addEventListener('click', saveSubs);
   $('#optA').addEventListener('click', function () { castVote('a'); });
   $('#optB').addEventListener('click', function () { castVote('b'); });
+  $('#optC').addEventListener('click', function () { castVote('c'); });
   $('#btnLeave').addEventListener('click', function () {
     leaving = true;
     clearInterval(helloTimer);

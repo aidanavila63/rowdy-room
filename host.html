@@ -140,7 +140,7 @@
       badge
     ]);
     pick.addEventListener('click', function () {
-      location.href = '/' + g.slug + '/present.html?new=1&vis=' + (vis || 'private') + transportParams();
+      MLT.portalTo('/' + g.slug + '/present.html?new=1&vis=' + (vis || 'private') + transportParams(), g.slug);
     });
     pick.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick.click(); }

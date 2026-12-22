@@ -2,7 +2,6 @@
   var $ = MLT.$, el = MLT.el, show = MLT.show, avatar = MLT.avatar, A = MLT.audio;
   var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SAVE = 'brc.host.v1';
-  var SECONDS_PER_PUZZLE = 50;
   var STRIKE_PENALTY_MS = 15000;
 
   /* ------------------------------------------------------------------ */
@@ -11,7 +10,7 @@
   function blankGame() {
     return {
       code: randomCode(), seq: 0, phase: 'lobby',
-      puzzleCount: 6, puzzleIndex: 0,
+      mapId: 'vault', puzzleCount: 6, secondsPerPuzzle: 50, puzzleIndex: 0,
       players: [], roleCounts: {},
       current: null, strikes: 0, endsAt: null, missionTotalMs: 0,
       recap: [], result: null,
@@ -25,7 +24,9 @@
   if (!G.roleCounts) G.roleCounts = {};
   if (!G.recap) G.recap = [];
   if (G.strikes === undefined) G.strikes = 0;
+  if (!G.mapId) G.mapId = 'vault';
   if (!G.puzzleCount) G.puzzleCount = 6;
+  if (!G.secondsPerPuzzle) G.secondsPerPuzzle = 50;
   if (G.host === undefined) G.host = null;
   if (!G.lastCmd) G.lastCmd = 0;
   if (!G.lastActivity) G.lastActivity = Date.now();
@@ -38,6 +39,8 @@
 
   var wantNew = MLT.qs('new') === '1';
   var wantVis = MLT.qs('vis');
+  var PLAYLIST = (MLT.qs('pl') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var PLAYLIST_MODE = MLT.qs('auto') === '1' || PLAYLIST.length > 0;
   if (wantNew) {
     try {
       var keep = ['bus', 'relay'].map(function (k) {
@@ -191,6 +194,7 @@
       host: G.host || null
     };
     if (G.phase === 'mission' && G.current) {
+      s.mapId = G.mapId;
       s.puzzleIndex = G.puzzleIndex;
       s.puzzleCount = G.puzzleCount;
       s.strikes = G.strikes;
@@ -269,15 +273,19 @@
   }
 
   function startMission() {
+    MLT.Ambient.stop();
+    var map = MLT.Breach.mapById($('#mapSelect').value);
     G.phase = 'mission';
-    G.puzzleCount = parseInt($('#puzzleCount').value, 10) || 6;
+    G.mapId = map.id;
+    G.puzzleCount = map.puzzleCount;
+    G.secondsPerPuzzle = map.secondsPerPuzzle;
     G.puzzleIndex = -1;
     G.strikes = 0;
     G.recap = [];
     G.result = null;
     G.roleCounts = {};
     G.players.forEach(function (p) { G.roleCounts[p.id] = { clue: 0, action: 0 }; });
-    G.missionTotalMs = G.puzzleCount * SECONDS_PER_PUZZLE * 1000;
+    G.missionTotalMs = G.puzzleCount * G.secondsPerPuzzle * 1000;
     G.endsAt = Date.now() + G.missionTotalMs;
     typeBag = MLT.Breach.makeTypeBag();
     save();
@@ -456,6 +464,7 @@
   }
 
   function renderLobby() {
+    MLT.Ambient.start('breach');
     var tiles = $('#codeText');
     if (tiles.textContent !== G.code) {
       tiles.innerHTML = '';
@@ -524,7 +533,8 @@
 
   function renderMission() {
     if (!G.current) return;
-    $('#missionProgress').textContent = 'Puzzle ' + (G.puzzleIndex + 1) + ' / ' + G.puzzleCount;
+    var map = MLT.Breach.mapById(G.mapId);
+    $('#missionProgress').textContent = map.name + ' · Puzzle ' + (G.puzzleIndex + 1) + ' / ' + G.puzzleCount;
     $('#puzzleName').textContent = PUZZLE_NAMES[G.current.type] || G.current.type;
     $('#puzzleFlavor').textContent = PUZZLE_FLAVOR[G.current.type] || '';
     $('#clueName').textContent = nameOf(G.current.clueId);
@@ -562,11 +572,14 @@
   };
 
   function renderFinal() {
+    MLT.renderPlaylistCTA({ playlist: PLAYLIST, code: G.code, players: G.players, bus: bus, send: function (m) { if (bus) bus.send(m); } });
     var copy = RESULT_COPY[G.result] || RESULT_COPY.time;
-    $('#finalKicker').textContent = copy.kicker;
+    var map = MLT.Breach.mapById(G.mapId);
+    $('#finalKicker').textContent = copy.kicker + ' · ' + map.name;
     $('#finalTitle').textContent = copy.title;
     $('#finalSub').textContent = copy.sub + ' Solved ' + G.recap.length + ' / ' + G.puzzleCount + ' puzzles · ' + G.strikes + ' strike' + (G.strikes === 1 ? '' : 's') + '.';
     if (G.result === 'success') MLT.confetti(['#22e6ff', '#ffd23f', '#b6ff3b']);
+    MLT.Celebrate.breach(G.result === 'success');
 
     var box = $('#recap');
     box.innerHTML = '';
@@ -617,7 +630,10 @@
     $('#btnSfx').classList.toggle('off', !s.sfx);
   });
   $('#btnSettings').addEventListener('click', function () { $('#settings').classList.toggle('hidden'); });
-  $('#btnStart').addEventListener('click', function () { A.ready(); startGameFromSettings(); });
+  $('#mapSelect').addEventListener('change', function () {
+    $('#mapBlurb').textContent = MLT.Breach.mapById($('#mapSelect').value).blurb;
+  });
+  $('#btnStart').addEventListener('click', function () { A.ready(); MLT.Briefing.hostGate({ slug: 'breach', bus: bus, G: G }, startGameFromSettings); });
   $('#btnAgain').addEventListener('click', function () {
     G.phase = 'lobby';
     G.puzzleIndex = 0; G.current = null; G.strikes = 0; G.recap = []; G.result = null; G.endsAt = null;
@@ -627,9 +643,11 @@
   });
   $('#btnHome').addEventListener('click', newRoom);
 
-  $('#puzzleCount').value = String(G.puzzleCount);
+  $('#mapSelect').value = G.mapId;
+  $('#mapBlurb').textContent = MLT.Breach.mapById(G.mapId).blurb;
 
-  if (wantNew) newRoom(null, wantVis);
+  if (PLAYLIST_MODE) newRoom((MLT.qs('r') || '').toUpperCase(), wantVis);
+  else if (wantNew) newRoom(null, wantVis);
   else if (saved && saved.phase === 'mission') enterRoom();
   else openStart();
 
