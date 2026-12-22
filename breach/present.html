@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-game="breach">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -89,17 +89,19 @@
     </div>
 
     <div class="card stack hidden" id="settings">
-      <h3>Mission settings</h3>
+      <h3>Pick a map</h3>
       <div class="row">
         <div class="grow">
-          <label class="field" for="puzzleCount">Puzzles</label>
-          <select id="puzzleCount">
-            <option value="4">4 — short (~4 min)</option>
-            <option value="6" selected>6 — standard (~6 min)</option>
-            <option value="8">8 — long (~9 min)</option>
+          <label class="field" for="mapSelect">Map</label>
+          <select id="mapSelect">
+            <option value="gallery">The Gallery Heist — Easy (4 puzzles)</option>
+            <option value="vault" selected>The Vault — Standard (6 puzzles)</option>
+            <option value="mainframe">The Mainframe — Hard (8 puzzles)</option>
+            <option value="lockdown">Lockdown — Brutal (10 puzzles)</option>
           </select>
         </div>
       </div>
+      <p class="tiny" id="mapBlurb">The classic run — six puzzles deep, and the clock doesn't wait around.</p>
       <p class="tiny">Each puzzle splits the room: one phone gets the rulebook, another gets their hands on the panel, and only talking it out loud solves it. Roles rotate every puzzle so everyone gets both jobs. Three strikes or the clock hitting zero ends the mission for the whole room — there's no individual score, you escape together or not at all.</p>
     </div>
   </section>
@@ -157,6 +159,7 @@
 <script src="/bus.js"></script>
 <script src="/ui.js"></script>
 <script src="/audio.js"></script>
+<script src="/celebrations.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="/breach-puzzles.js"></script>
 <script src="/brc-presenter.js"></script>
